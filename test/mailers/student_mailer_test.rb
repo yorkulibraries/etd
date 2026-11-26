@@ -3,6 +3,22 @@
 require 'test_helper'
 
 class StudentMailerTest < ActionMailer::TestCase
+  test 'embargo receipt goes only to the request contact address without private details' do
+    request = create(:submitted_embargo_request,
+                     contact_email: 'request-contact@example.com',
+                     rationale: 'Confidential sponsor terms must not be disclosed.',
+                     supervisor_email: 'supervisor@example.com')
+
+    mail = StudentMailer.embargo_submitted_email(request)
+
+    assert_equal ['request-contact@example.com'], mail.to
+    assert_equal 'We received your ETD embargo request', mail.subject
+    assert_match request.thesis.title, mail.body.encoded
+    assert_match %r{http://etd\.me\.ca/my/thesis/#{request.thesis.id}/status}, mail.body.encoded
+    assert_no_match request.rationale, mail.body.encoded
+    assert_no_match request.supervisor_email, mail.body.encoded
+  end
+
   test 'approved embargo decision email is text only and goes only to the request contact address' do
     request = create(:embargo_request,
                      status: :approved,

@@ -4,6 +4,7 @@ require 'application_system_test_case'
 require 'helpers/system_test_helper'
 
 class StudentsTest < ApplicationSystemTestCase
+  include ActionMailer::TestHelper
   include SystemTestHelper  # Include the SystemTestHelper module here
 
 
@@ -112,8 +113,6 @@ class StudentsTest < ApplicationSystemTestCase
     first('#select_subjects_11_chosen .active-result').click
     click_link('Continue') #update
     click_link('Continue') #upload
-    choose('No, do not request an embargo')
-    click_button('Save embargo choice')
     assert_selector '.alert-warning', text: 'Error: Please upload a Primary Thesis File.'
     # page.accept_alert
   end
@@ -272,8 +271,6 @@ class StudentsTest < ApplicationSystemTestCase
     assert_selector(".name", text: /\.pdf/)
 
     click_on("Continue")
-    choose('No, do not request an embargo')
-    click_button('Save embargo choice')
 
     ## Page 4: Licence Review
 
@@ -336,40 +333,32 @@ class StudentsTest < ApplicationSystemTestCase
 
   end
 
-  test 'student submits an embargo request and sees pending review' do
-    @thesis = FactoryGirl.create(:thesis)
-    @thesis.loc_subjects << LocSubject.first
-    FactoryGirl.create(
-      :document,
-      thesis: @thesis,
-      user: @thesis.student,
-      usage: :thesis,
-      supplemental: false,
-      file: Rack::Test::UploadedFile.new('test/fixtures/files/Tony_Rich_E_2012_Phd.pdf')
-    )
+  # End-to-end walk of the reviewed flow: licences, submit, then the embargo
+  # step last. Screenshots of each stage go to tmp/e2e-embargo/ as evidence.
+  test 'student submits the thesis first and then requests an embargo as the last step' do
+    AppSettings.email_embargo_request_recipients = 'etd-staff@example.com'
+    thesis = embargo_ready_thesis
 
-    login_as(@thesis.student)
+    login_as(thesis.student)
     visit root_url
     click_link('My ETD Submission')
-    fill_in('Non-YorkU Email Address', with: "#{@thesis.student.username}@mailinator.com")
+    fill_in('Non-YorkU Email Address', with: "#{thesis.student.username}@mailinator.com")
     click_on('Continue')
     click_on('Continue')
-    find('a.next-btn[title="Continue to embargo request"]').click
+    find('a.next-btn[title="Continue to distribution licences"]').click
 
+    assert_selector 'h2', text: 'Sign Copyright and Distribution Licences'
+    accept_licences_and_submit
+    save_embargo_evidence('1-after-submit-lands-on-embargo-step')
+
+    assert_text 'Your thesis was submitted for review. Last step: tell us whether you need an embargo.'
     assert_selector 'h2', text: 'Embargo Request'
+    assert_selector '.submission-progress [aria-current="step"]', text: /Embargo\s+request/i
+    assert_equal Thesis::UNDER_REVIEW, thesis.reload.status
     choose('Yes, request an embargo')
     click_button('Save embargo choice')
 
-    select('New request', from: 'Request type')
-    select('Approved intellectual-property confidentiality contract', from: 'Reason')
-    select('12 months', from: 'Requested duration months')
-    fill_in('Rationale', with: 'The sponsor agreement requires delayed publication.')
-    fill_in('Contact phone', with: '416-555-0123')
-    fill_in('Contact email', with: 'student@example.com')
-    fill_in('Graduate program director name', with: 'Graduate Program Director')
-    fill_in('Graduate program director email', with: 'gpd@example.com')
-    fill_in('Supervisor name', with: 'Supervisor Name')
-    fill_in('Supervisor email', with: 'supervisor@example.com')
+    fill_embargo_request_form
     click_button('Save draft')
     assert_text 'Embargo request draft saved.'
 
@@ -378,86 +367,130 @@ class StudentsTest < ApplicationSystemTestCase
       attach_file('document_file', Rails.root.join('test/fixtures/files/Tony_Rich_E_2012_Phd.pdf'))
       click_button('Upload')
     end
-
-    click_link('Upload supporting document')
-    within('#file_upload_modal') do
-      attach_file('document_file', Rails.root.join('test/fixtures/files/pdf-document.pdf'))
-      click_button('Upload')
-    end
-
-    assert_selector '#request-documents .name', count: 2
-    assert_selector '#request-documents .name', text: /\.pdf/
+    assert_selector '#request-documents .name', count: 1
+    save_embargo_evidence('2-embargo-draft-after-submission')
 
     accept_confirm do
-      click_button('Submit saved embargo request and continue')
-    end
-
-    assert_selector 'h2', text: 'Sign Copyright and Distribution Licences'
-    click_link('Upload Licence File')
-    within('#file_upload_modal') do
-      attach_file('document_file', Rails.root.join('test/fixtures/files/pdf-document.pdf'))
-      click_button('Upload')
-    end
-    check('I agree to and I have signed LAC Form', allow_label_click: true)
-    check('I agree to YorkSpace Non-Exclusive Distribution Licence', allow_label_click: true)
-    check('I agree to ETD Licence', allow_label_click: true)
-    click_button('Accept and Continue')
-
-    check('I certify that the content is correct')
-    accept_confirm do
-      click_button('I accept and submit for review')
+      click_button('Submit embargo request')
     end
 
     assert_selector 'h2', text: 'Thesis Submission Status'
-    assert_selector 'p.bg-light', text: 'Under review'
+    assert_text 'Embargo request submitted for staff review.'
     assert_selector '.text-bg-warning', text: 'Pending staff review'
+    save_embargo_evidence('3-status-pending-review')
+
+    request = thesis.embargo_requests.sole
+    assert request.submitted?
+    assert_enqueued_email_with StudentMailer, :embargo_submitted_email, args: [request]
+    assert_enqueued_email_with EmbargoRequestMailer, :staff_submission_email, args: [request]
+  ensure
+    AppSettings.email_embargo_request_recipients = nil
   end
 
-  test 'student completes submission without requesting an embargo' do
-    thesis = FactoryGirl.create(:thesis)
-    thesis.loc_subjects << LocSubject.first
-    FactoryGirl.create(
-      :document,
-      thesis: thesis,
-      user: thesis.student,
-      usage: :thesis,
-      supplemental: false,
-      file: Rack::Test::UploadedFile.new('test/fixtures/files/Tony_Rich_E_2012_Phd.pdf')
-    )
+  # Reviewer report: a student fixed a bad email in the form and pressed
+  # Submit without pressing Save draft. The fix was lost and the old value
+  # came back. Submit must use what is in the form.
+  test 'student fixes a bad email and submits without saving the draft first' do
+    thesis = embargo_ready_thesis
+    thesis.update_columns(status: Thesis::UNDER_REVIEW)
+
+    login_as(thesis.student)
+    visit student_view_thesis_process_path(thesis, Thesis::PROCESS_EMBARGO)
+    choose('Yes, request an embargo')
+    click_button('Save embargo choice')
+
+    fill_embargo_request_form
+    fill_in('Graduate program director email', with: 'test')
+    fill_in('Supervisor email', with: 'test')
+    click_button('Save draft')
+    assert_text 'Embargo request draft saved.'
+
+    click_link('Upload supervisor support letter')
+    within('#file_upload_modal') do
+      attach_file('document_file', Rails.root.join('test/fixtures/files/Tony_Rich_E_2012_Phd.pdf'))
+      click_button('Upload')
+    end
+    assert_selector '#request-documents .name', count: 1
+
+    fill_in('Supervisor email', with: 'test@gmail.com')
+    accept_confirm do
+      click_button('Submit embargo request')
+    end
+
+    assert_text '1 error prevented submission'
+    assert_text 'Graduate program director email is invalid'
+    assert_no_text 'Supervisor email is invalid'
+    assert_field 'Supervisor email', with: 'test@gmail.com'
+    assert_field 'Graduate program director email', with: 'test'
+    save_embargo_evidence('7-submit-keeps-typed-values')
+
+    fill_in('Graduate program director email', with: 'gpd@gmail.com')
+    accept_confirm do
+      click_button('Submit embargo request')
+    end
+
+    assert_selector 'h2', text: 'Thesis Submission Status'
+    assert_text 'Embargo request submitted for staff review.'
+    request = thesis.embargo_requests.sole
+    assert request.submitted?
+    assert_equal 'test@gmail.com', request.supervisor_email
+    assert_equal 'gpd@gmail.com', request.graduate_program_director_email
+    save_embargo_evidence('8-submitted-after-fixing-emails')
+  end
+
+  # Bug hunt 2026-11-26: choosing "no" after a decline hid the staff decision.
+  test 'student still sees the staff decline after choosing no' do
+    thesis = embargo_ready_thesis
+    thesis.update_columns(status: Thesis::UNDER_REVIEW, embargo_selection: Thesis.embargo_selections[:requested])
+    request = FactoryGirl.create(:submitted_embargo_request, thesis: thesis)
+    request.decline(decided_by: FactoryGirl.create(:user, role: User::STAFF), decision_notes: 'Needs a signed sponsor agreement.')
+
+    login_as(thesis.student)
+    visit student_view_thesis_process_path(thesis, Thesis::PROCESS_EMBARGO)
+    assert_text 'Needs a signed sponsor agreement.'
+    choose('No, do not request an embargo')
+    click_button('Save embargo choice')
+
+    assert_selector 'h2', text: 'Thesis Submission Status'
+    assert_text 'No embargo requested'
+    assert_text 'Your earlier embargo request was declined.'
+    assert_text 'Needs a signed sponsor agreement.'
+    save_embargo_evidence('9-status-keeps-decline-after-no')
+
+    visit student_view_thesis_process_path(thesis, Thesis::PROCESS_EMBARGO)
+    assert_text 'Needs a signed sponsor agreement.'
+  end
+
+  test 'student says no to an embargo, then comes back after submission and starts a request' do
+    thesis = embargo_ready_thesis
 
     login_as(thesis.student)
     visit root_url
-    visit student_view_thesis_process_path(thesis, Thesis::PROCESS_EMBARGO)
+    visit student_view_thesis_process_path(thesis, Thesis::PROCESS_REVIEW)
+
+    assert_selector '.submission-progress [aria-current="step"]', text: /Review\s+distribution licences/i
+    accept_licences_and_submit
 
     assert_selector '.submission-progress [aria-current="step"]', text: /Embargo\s+request/i
     choose('No, do not request an embargo')
     click_button('Save embargo choice')
 
-    assert_selector 'h2', text: 'Sign Copyright and Distribution Licences'
-    assert_selector '.submission-progress [aria-current="step"]', text: /Review\s+distribution licences/i
-    click_link('Upload Licence File')
-    within('#file_upload_modal') do
-      attach_file('document_file', Rails.root.join('test/fixtures/files/pdf-document.pdf'))
-      click_button('Upload')
-    end
-    check('I agree to and I have signed LAC Form', allow_label_click: true)
-    check('I agree to YorkSpace Non-Exclusive Distribution Licence', allow_label_click: true)
-    check('I agree to ETD Licence', allow_label_click: true)
-    click_button('Accept and Continue')
-
-    assert_current_path student_view_thesis_process_path(thesis, Thesis::PROCESS_SUBMIT)
-    assert_selector '#thesis_certify_content_correct'
-    assert_selector 'h2', text: 'Review Details for Submission'
-    assert_selector '.submission-progress [aria-current="step"]', text: /Submit\s+for review/i
-    check('I certify that the content is correct')
-    accept_confirm do
-      click_button('I accept and submit for review')
-    end
-
     assert_selector 'h2', text: 'Thesis Submission Status'
     assert_selector 'p.bg-light', text: 'Under review'
+    assert_text 'Saved: no embargo requested.'
     assert thesis.reload.embargo_not_requested?
+    save_embargo_evidence('4-status-after-choosing-no')
+
+    click_link('Request an embargo')
+    assert_selector 'h2', text: 'Embargo Request'
+    choose('Yes, request an embargo')
+    click_button('Save embargo choice')
+
+    assert_selector 'h3', text: 'Embargo request draft'
+    assert thesis.reload.embargo_requested?
+    assert_equal 1, thesis.embargo_requests.draft.count
     assert_equal Thesis::UNDER_REVIEW, thesis.status
+    save_embargo_evidence('5-came-back-and-started-request')
   end
 
   ## Supplementary Info displays on edit/error
@@ -496,4 +529,71 @@ class StudentsTest < ApplicationSystemTestCase
   end
 
 
+
+  test 'staff see a warning when a submitted thesis has no finished embargo answer' do
+    thesis = embargo_ready_thesis
+    thesis.update!(status: Thesis::UNDER_REVIEW, embargo_selection: :undecided)
+
+    visit student_thesis_path(thesis.student, thesis)
+    assert_selector '#embargo-staff-warning', text: 'The student has not answered the embargo question yet.'
+    save_embargo_evidence('6-staff-warning-undecided')
+
+    thesis.update!(embargo_selection: :requested)
+    FactoryGirl.create(:embargo_request, thesis: thesis, status: :draft)
+    visit student_thesis_path(thesis.student, thesis)
+    assert_selector '#embargo-staff-warning', text: 'started an embargo request but has not submitted it'
+
+    thesis.embargo_requests.destroy_all
+    thesis.update!(embargo_selection: :not_requested)
+    visit student_thesis_path(thesis.student, thesis)
+    assert_no_selector '#embargo-staff-warning'
+  end
+
+  private
+
+  def embargo_ready_thesis
+    thesis = FactoryGirl.create(:thesis)
+    thesis.loc_subjects << LocSubject.first
+    FactoryGirl.create(:document, thesis: thesis, user: thesis.student, usage: :thesis, supplemental: false,
+                                  file: Rack::Test::UploadedFile.new('test/fixtures/files/Tony_Rich_E_2012_Phd.pdf'))
+    thesis
+  end
+
+  def accept_licences_and_submit
+    click_link('Upload Licence File')
+    within('#file_upload_modal') do
+      attach_file('document_file', Rails.root.join('test/fixtures/files/pdf-document.pdf'))
+      click_button('Upload')
+    end
+    check('I agree to and I have signed LAC Form', allow_label_click: true)
+    check('I agree to YorkSpace Non-Exclusive Distribution Licence', allow_label_click: true)
+    check('I agree to ETD Licence', allow_label_click: true)
+    click_button('Accept and Continue')
+
+    assert_selector 'h2', text: 'Review Details for Submission'
+    assert_text 'the last step asks whether you need an embargo'
+    check('I certify that the content is correct')
+    accept_confirm do
+      click_button('I accept and submit for review')
+    end
+  end
+
+  def fill_embargo_request_form
+    assert_text 'Request type: New request'
+    select('Approved intellectual-property confidentiality contract', from: 'Reason')
+    select('12 months', from: 'Requested duration months')
+    fill_in('Rationale', with: 'The sponsor agreement requires delayed publication.')
+    fill_in('Contact phone', with: '416-555-0123')
+    fill_in('Contact email', with: 'student@example.com')
+    fill_in('Graduate program director name', with: 'Graduate Program Director')
+    fill_in('Graduate program director email', with: 'gpd@example.com')
+    fill_in('Supervisor name', with: 'Supervisor Name')
+    fill_in('Supervisor email', with: 'supervisor@example.com')
+  end
+
+  def save_embargo_evidence(name)
+    dir = Rails.root.join('tmp/e2e-embargo')
+    FileUtils.mkdir_p(dir)
+    page.save_screenshot(dir.join("#{name}.png").to_s)
+  end
 end

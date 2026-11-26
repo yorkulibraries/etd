@@ -1,0 +1,9 @@
+We received your embargo request for "<%= @thesis.title %>".
+
+Request type: <%= @request.extension? ? 'Extension' : 'New request' %>
+Requested length: <%= pluralize(@request.requested_duration_months, 'month') %>
+
+ETD staff will review it. You will get another email when a decision is made. Your thesis will not be made public while the request is being reviewed.
+
+View your ETD status:
+<%= @status_url %>

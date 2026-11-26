@@ -9,7 +9,7 @@
 
 <div class="student-view fitted embargo-request">
 	<h2>Embargo Request</h2>
-	<p>Choose whether you are requesting an embargo for this thesis before continuing to the distribution licences.</p>
+	<p>An embargo keeps your thesis from being made public for a set time. Tell us whether you need one. You can come back to this step later, until your thesis is published.</p>
 
 	<div class="row thesis data-grid bg-light-subtle p-3 mb-4">
 		<div class="col-md-6"><h4>Student</h4><p><%= @student.name %></p></div>
@@ -18,11 +18,35 @@
 		<div class="col-md-6"><h4>Program</h4><p><%= @thesis.program %></p></div>
 	</div>
 
-	<% if @thesis.embargo_undecided? || @thesis.embargo_not_requested? || (@thesis.embargo_requested? && @embargo_request&.draft?) %>
+	<% if @embargo_request.present? && !@embargo_request.draft? %>
+		<div class="alert alert-info" role="status">
+			<h3>Embargo request <%= @embargo_request.status %></h3>
+			<% if @embargo_request.expired? %>
+				<p>This approved embargo has expired.</p>
+			<% elsif @embargo_request.submitted? %>
+				<p>Your request has been submitted for staff review and can no longer be edited or cancelled.</p>
+			<% elsif @embargo_request.approved? %>
+				<p>Your request has been approved and can no longer be edited or cancelled.</p>
+			<% else %>
+				<p>Your request has been declined.</p>
+				<% if @embargo_request.decision_notes.present? %>
+					<p class="mb-0"><strong>Decision notes:</strong> <%= @embargo_request.decision_notes %></p>
+				<% end %>
+			<% end %>
+		</div>
+	<% end %>
+
+	<% if @thesis.embargo_choice_open? %>
 		<%= form_tag select_student_thesis_embargo_requests_path(@student, @thesis), method: :post, class: 'mb-4', aria: { describedby: 'embargo-selection-help' } do %>
 			<fieldset>
 				<legend>Do you need an embargo?</legend>
-				<p id="embargo-selection-help" class="form-text">A request opens a draft form. Choosing no continues to the distribution licences.</p>
+				<p id="embargo-selection-help" class="form-text">
+					<% if @embargo_request&.declined? %>
+						Choose yes to start a new request. We will copy in the details from your declined request so you can update them.
+					<% else %>
+						Choosing yes opens a request form for staff review.
+					<% end %>
+				</p>
 				<div class="form-check">
 					<%= radio_button_tag :embargo_selection, 'not_requested', @thesis.embargo_not_requested?, class: 'form-check-input', id: 'embargo_not_requested' %>
 					<%= label_tag 'embargo_not_requested', 'No, do not request an embargo', class: 'form-check-label' %>
@@ -52,9 +76,9 @@
 
 		<div id="request-form">
 			<h3>Embargo request draft</h3>
-			<p class="alert alert-info" role="status">Save your draft and upload its documents before the separate submission action. Submission makes this request non-editable.</p>
-			<%= simple_form_for [@student, @thesis, @embargo_request], url: student_thesis_embargo_request_path(@student, @thesis, @embargo_request), method: :patch do |f| %>
-				<%= f.input :request_type, collection: [['New request', 'new_request'], ['Extension request', 'extension']] %>
+			<p class="alert alert-info" role="status">Fill in the form and upload your supervisor support letter, then press Submit embargo request. Submitting also saves what you typed. You can't edit the request after you submit it.</p>
+			<%= simple_form_for [@student, @thesis, @embargo_request], url: student_thesis_embargo_request_path(@student, @thesis, @embargo_request), method: :patch, html: { id: 'embargo-request-form' } do |f| %>
+				<p><strong>Request type:</strong> <%= @embargo_request.extension? ? 'Extension request' : 'New request' %></p>
 				<%= f.input :reason, collection: EmbargoRequest.reason_options %>
 				<%= f.input :requested_duration_months, collection: (1..36).map { |month| ["#{month} #{'month'.pluralize(month)}", month] } %>
 				<%= f.input :rationale, as: :text, input_html: { rows: 6 } %>
@@ -81,25 +105,16 @@
 			<%= link_to 'Upload supporting document', new_student_thesis_document_path(@student, @thesis, usage: 'embargo', supplemental: true, embargo_request_id: @embargo_request.id), class: 'btn btn-primary', remote: true %>
 		</div>
 
-		<%= button_to 'Submit saved embargo request and continue', submit_student_thesis_embargo_request_path(@student, @thesis, @embargo_request), method: :post, class: 'btn btn-success mt-3', data: { confirm: 'Submit this embargo request? You will not be able to edit it afterward.' } %>
+		<%= button_tag 'Submit embargo request', type: 'submit', form: 'embargo-request-form', name: 'submit_request', value: '1', class: 'btn btn-success mt-3', data: { confirm: 'Submit this embargo request? You will not be able to edit it afterward.' } %>
 	<% elsif @thesis.embargo_not_requested? %>
-		<div class="alert alert-success" role="status">No embargo request has been selected. You may continue to the distribution licences.</div>
-	<% elsif @embargo_request.present? %>
-		<div class="alert alert-info" role="status">
-			<h3>Embargo request <%= @embargo_request.status %></h3>
-			<% if @embargo_request.expired? %>
-				<p>This approved embargo has expired.</p>
-			<% elsif @embargo_request.submitted? %>
-				<p>Your request has been submitted for staff review and can no longer be edited or cancelled.</p>
-			<% elsif @embargo_request.approved? %>
-				<p>Your request has been approved and can no longer be edited or cancelled.</p>
-			<% else %>
-				<p>Your request has been declined and can no longer be edited or cancelled.</p>
-			<% end %>
-		</div>
+		<div class="alert alert-success" role="status">You chose not to request an embargo. You can change this until your thesis is published.</div>
 	<% end %>
 
 	<div class="process-nav d-flex justify-content-end">
-		<%= link_to 'Continue to distribution licences', student_view_thesis_process_path(@thesis, Thesis::PROCESS_REVIEW), class: 'btn btn-success' unless @thesis.embargo_undecided? || (@thesis.embargo_requested? && @embargo_request&.draft?) %>
+		<% if [Thesis::OPEN, Thesis::RETURNED].include?(@thesis.status) %>
+			<%= link_to 'Back to submit for review', student_view_thesis_process_path(@thesis, Thesis::PROCESS_SUBMIT), class: 'btn btn-primary' %>
+		<% else %>
+			<%= link_to 'Go to thesis status', student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS), class: 'btn btn-success' %>
+		<% end %>
 	</div>
 </div>

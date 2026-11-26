@@ -7,6 +7,13 @@ class EmbargoRequestTest < ActiveSupport::TestCase
   should belong_to(:decided_by).optional
   should have_many(:documents)
 
+  test 'staff get a clear message when deciding a request that was never submitted' do
+    request = create(:embargo_request)
+
+    assert_not request.approve(decided_by: create(:user, role: User::STAFF), approved_until: EmbargoRequest.toronto_today + 1.year)
+    assert_includes request.errors.full_messages, 'Only submitted requests can be decided.'
+  end
+
   test 'draft may be incomplete but submission may not' do
     request = build(:embargo_request, status: :draft, rationale: nil)
 

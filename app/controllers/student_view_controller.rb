@@ -39,14 +39,8 @@ class StudentViewController < ApplicationController
 
     if (@thesis.status != Thesis::OPEN && @thesis.status != Thesis::RETURNED) &&
        @which != Thesis::PROCESS_REVIEW &&
-       !closed_extension_draft_embargo_step?
+       !embargo_step_open_after_submission?
       @which = Thesis::PROCESS_STATUS
-    end
-
-    if [Thesis::OPEN, Thesis::RETURNED].include?(@thesis.status) &&
-       [Thesis::PROCESS_REVIEW, Thesis::PROCESS_SUBMIT].include?(@which) && @thesis.embargo_undecided?
-      @which = Thesis::PROCESS_EMBARGO
-      flash.now[:alert] = 'Choose whether you are requesting an embargo before continuing.'
     end
 
     case @which
@@ -71,13 +65,12 @@ class StudentViewController < ApplicationController
       @primary_documents = @thesis.documents.not_deleted.primary
       @supplemental_documents = @thesis.documents.not_deleted.supplemental
       @licence_documents = @thesis.documents.not_deleted.licence
-      @embargo_request = @thesis.current_embargo_request
-      @embargo_documents = @embargo_request&.documents&.not_deleted || Document.none
       render_according_to_validation('student_view/process/submit')
     when Thesis::PROCESS_STATUS
       @embargo_request = @thesis.current_embargo_request
       @embargo_has_open_request = @thesis.embargo_requests.where(status: %i[draft submitted]).exists?
       @embargo_extension_eligible = @thesis.embargo_requests.approved.exists? && !@embargo_has_open_request
+      @embargo_step_label = embargo_step_label
       render_according_to_validation('student_view/process/status')
     else
       render template: 'student_view/process/status'
@@ -128,8 +121,22 @@ class StudentViewController < ApplicationController
     @student = Student.find(current_user.id)
   end
 
-  def closed_extension_draft_embargo_step?
+  # Status-page link back to the embargo step, worded for where the student is.
+  def embargo_step_label
+    if @embargo_request&.draft? && (@embargo_request.extension? || @thesis.embargo_requested?)
+      return 'Continue your embargo request' if @embargo_request.extension? || @thesis.embargo_step_available?
+    end
+    return unless @thesis.embargo_choice_open?
+    return 'Choose whether you need an embargo' if @thesis.embargo_undecided?
+
+    'Request an embargo'
+  end
+
+  # The embargo step stays reachable after submission until the thesis is
+  # published. An extension draft stays reachable even after publication.
+  def embargo_step_open_after_submission?
     return false unless @which == Thesis::PROCESS_EMBARGO
+    return true if @thesis.embargo_step_available?
 
     request = @thesis.current_embargo_request
     request&.draft? && request.extension?

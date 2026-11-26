@@ -21,6 +21,11 @@
       <div class="col">
         <%= f.input :email_from, label: "From Address", input_html: { class: "input-block-level"} %>
       </div>
+      <div class="col">
+        <%= f.input :email_embargo_request_recipients, label: "Embargo request alerts",
+                    hint: "Staff email addresses to notify when a student submits an embargo request. Separate addresses with commas. Leave blank to send no alert.",
+                    input_html: { class: "input-block-level" } %>
+      </div>
     </div>
   </div>
 

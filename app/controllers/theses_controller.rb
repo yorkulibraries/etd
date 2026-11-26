@@ -100,12 +100,6 @@ class ThesesController < ApplicationController
 
     @thesis.audit_comment = 'Updating thesis details.'
 
-    if current_user.role == User::STUDENT
-      if thesis_params.key?(:notes) && !thesis_params[:notes].blank?
-        redirect_to [@student, @thesis], alert: 'You cannot edit thesis notes.' and return
-      end
-    end
-
     # params[:thesis] = params[:thesis].reject { |p| Student::IMMUTABLE_THESIS_FIELDS.include?(p) } if current_user.role == User::STUDENT
     ## Need to check if thesis params are empty or not, if they are -> don't update
     if @thesis.update(thesis_params)
@@ -191,7 +185,12 @@ class ThesesController < ApplicationController
     end
 
     if submitted
-      redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+      if @thesis.embargo_undecided?
+        redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO),
+                    notice: 'Your thesis was submitted for review. Last step: tell us whether you need an embargo.'
+      else
+        redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+      end
     elsif primary_file_missing
       redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_UPLOAD), alert: 'Please upload a Primary Thesis File.'
     else
@@ -298,19 +297,21 @@ class ThesesController < ApplicationController
     message = 'Unable to submit thesis for review. Please try again.' if message.empty?
     message = "#{message}." unless message.end_with?('.', '?', '!')
 
-    if @thesis.errors[:base].include?('Complete the embargo step before submitting for review.')
-      redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO),
-                  alert: 'Complete the embargo step before submitting for review.'
-    else
-      redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_SUBMIT), alert: message
-    end
+    redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_SUBMIT), alert: message
   end
 
   def student_params
     params.require(:student).permit(:name, :first_name, :middle_name, :last_name, :email_external)
   end
 
+  # Fields the student forms send: details, subjects, licences and the
+  # "content is correct" box. Everything else on a thesis is staff-only.
+  STUDENT_THESIS_FIELDS = [:language, :abstract, :keywords, :certify_content_correct, :lac_licence_agreement,
+                           :yorkspace_licence_agreement, :etd_licence_agreement, { loc_subject_ids: [] }].freeze
+
   def thesis_params
+    return params.require(:thesis).permit(*STUDENT_THESIS_FIELDS) if current_user.role == User::STUDENT
+
     params.require(:thesis).permit(:title, :gem_record_event_id, :author, :supervisor, :student,
                                    :keywords, :embargo, :language, :degree_name, :degree_level, :program, :published_date,
                                    :exam_date, :student_id, :committee, :abstract, :assigned_to_id, :assigned_to,

@@ -9,6 +9,9 @@
 					<% end %>
 					<%= link_to thesis.title, student_thesis_path(thesis.student, thesis), id: "thesis_link_#{thesis.id}", class: "thesis-link" %>
 				</h2>
+				<% if current_user.role != User::STUDENT && (hold = thesis.embargo_request_hold_label) %>
+					<p class="mb-2"><span class="badge text-bg-warning embargo-hold"><%= hold %></span></p>
+				<% end %>
 				<% if @student && current_user.role != User::STUDENT %>
 					<% invitation = thesis.current_invitation %>
 					<p>

@@ -503,6 +503,26 @@ class ThesesControllerTest < ActionController::TestCase
       # assert_not_equal "new author", thesis.author
     end
 
+    should 'only change the fields on the student forms' do
+      t = create(:thesis, student: @student, status: Thesis::OPEN, title: 'old title', embargoed: false)
+      subject = LocSubject.first || LocSubject.create!(name: 'Test subject')
+
+      put :update, params: { id: t.id, student_id: @student.id,
+                             thesis: { abstract: 'new abstract', loc_subject_ids: [subject.id],
+                                       embargoed: true, embargo: 'staff only', title: 'new title',
+                                       status: Thesis::PUBLISHED, published_date: '2030-01-01',
+                                       assigned_to_id: @student.id } }
+
+      t.reload
+      assert_equal 'new abstract', t.abstract
+      assert_not t.embargoed
+      assert_not_equal 'staff only', t.embargo
+      assert_equal 'old title', t.title
+      assert_equal Thesis::OPEN, t.status
+      assert_not_equal Date.new(2030, 1, 1), t.published_date
+      assert_nil t.assigned_to_id
+    end
+
     should 'not be able to update notes field in thesis' do
       put :update, params: { id: @thesis.id, student_id: @student.id, thesis: { notes: "updating thesis notes as student..." } }
       thesis = assigns(:thesis)
@@ -552,7 +572,7 @@ class ThesesControllerTest < ActionController::TestCase
       assert_difference 'ThesisSubmissionVersion.count', 1 do
         assert_difference 'ThesisSubmissionDocument.count', 2 do
           post :submit_for_review, params: { id: @thesis.id, student_id: @student.id,
-                                            thesis: { certify_content_correct: true, title: 'Accepted atomically' } }
+                                            thesis: { certify_content_correct: true, keywords: 'Accepted atomically' } }
         end
       end
 
@@ -561,7 +581,7 @@ class ThesesControllerTest < ActionController::TestCase
       assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS),
                            'Should redirect to student thesis process Status page'
       assert_equal Thesis::UNDER_REVIEW, thesis.status, 'Status should change'
-      assert_equal 'Accepted atomically', thesis.title
+      assert_equal 'Accepted atomically', thesis.keywords
 
       assert !thesis.student_accepted_terms_at.nil?, 'Ensure terms accepted date was assigned'
       assert_equal thesis.student_accepted_terms_at.beginning_of_day, Date.today.beginning_of_day,
@@ -598,15 +618,15 @@ class ThesesControllerTest < ActionController::TestCase
       assert_equal Thesis::OPEN, @thesis.status
     end
 
-    should 'prioritize the embargo error over a missing primary file without persisting submitted fields' do
+    should 'send an undecided embargo choice with no primary file back to upload without persisting fields' do
       original_title = @thesis.title
 
       post :submit_for_review,
            params: { id: @thesis.id, student_id: @student.id,
-                     thesis: { certify_content_correct: true, title: 'Must not persist when embargo precedes primary file' } }
+                     thesis: { certify_content_correct: true, title: 'Must not persist without a primary file' } }
 
-      assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO)
-      assert_equal 'Complete the embargo step before submitting for review.', flash[:alert]
+      assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_UPLOAD)
+      assert_equal 'Please upload a Primary Thesis File.', flash[:alert]
       assert_equal original_title, @thesis.reload.title
       assert_equal Thesis::OPEN, @thesis.status
     end
@@ -691,35 +711,29 @@ class ThesesControllerTest < ActionController::TestCase
       assert_equal Thesis::OPEN, @thesis.status
     end
 
-    should 'redirect an undecided embargo selection to the embargo step without submitting' do
-      original_title = @thesis.title
+    should 'submit with an undecided embargo choice and continue to the embargo step' do
       create(:document, supplemental: false, thesis: @thesis, user: @student,
                         file: fixture_file_upload('Tony_Rich_E_2012_Phd.pdf'))
 
       post :submit_for_review,
-           params: { id: @thesis.id, student_id: @student.id,
-                     thesis: { certify_content_correct: true, title: 'Must not persist with an undecided embargo' } }
+           params: { id: @thesis.id, student_id: @student.id, thesis: { certify_content_correct: true } }
 
       assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO)
-      assert_equal 'Complete the embargo step before submitting for review.', flash[:alert]
-      assert_equal Thesis::OPEN, @thesis.reload.status
-      assert_equal original_title, @thesis.title
+      assert_match 'Last step', flash[:notice]
+      assert_equal Thesis::UNDER_REVIEW, @thesis.reload.status
     end
 
-    should 'redirect a requested embargo with only a draft to the embargo step without submitting' do
+    should 'submit while an embargo request is still a draft and go to the status page' do
       @thesis.update!(embargo_selection: :requested)
-      original_title = @thesis.title
       create(:embargo_request, thesis: @thesis, status: :draft)
       create(:document, supplemental: false, thesis: @thesis, user: @student,
                         file: fixture_file_upload('Tony_Rich_E_2012_Phd.pdf'))
 
       post :submit_for_review,
-           params: { id: @thesis.id, student_id: @student.id,
-                     thesis: { certify_content_correct: true, title: 'Must not persist with a draft embargo' } }
+           params: { id: @thesis.id, student_id: @student.id, thesis: { certify_content_correct: true } }
 
-      assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO)
-      assert_equal Thesis::OPEN, @thesis.reload.status
-      assert_equal original_title, @thesis.title
+      assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+      assert_equal Thesis::UNDER_REVIEW, @thesis.reload.status
     end
 
     should 'reload the thesis inside its lock before atomically submitting for review' do

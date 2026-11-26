@@ -44,6 +44,12 @@
 	</div>
 </div>
 
+<% if current_user.role != User::STUDENT && (embargo_warning = @thesis.embargo_staff_warning) %>
+	<div class="alert alert-warning mt-3 mb-0" role="status" id="embargo-staff-warning">
+		<strong>Embargo:</strong> <%= embargo_warning %>
+	</div>
+<% end %>
+
 <hr />
 
 <%= render partial: "thesis_details" %>

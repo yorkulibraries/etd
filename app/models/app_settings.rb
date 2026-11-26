@@ -18,6 +18,7 @@ class AppSettings < RailsSettings::Base
   field :email_status_change_allow
   field :email_status_change_subject
   field :email_status_change_body
+  field :email_embargo_request_recipients
   field :errors_email_subject_prefix
   field :errors_email_from
   field :errors_email_to

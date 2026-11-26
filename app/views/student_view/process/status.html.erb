@@ -27,6 +27,8 @@
 		<%= render 'student_view/process/embargo_request_outcome', embargo_request: @embargo_request %>
 		<% if @embargo_extension_eligible %>
 			<%= button_to 'Request an extension', student_thesis_embargo_requests_path(@student, @thesis), method: :post, class: 'btn btn-outline-primary' %>
+		<% elsif @embargo_step_label %>
+			<%= link_to @embargo_step_label, student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO), class: 'btn btn-outline-primary' %>
 		<% end %>
 	</div>
 
