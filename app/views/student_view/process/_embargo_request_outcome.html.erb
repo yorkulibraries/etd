@@ -1,6 +1,12 @@
 <% if @thesis.embargo_not_requested? %>
 	<div class="alert alert-secondary" role="status">
 		<span class="badge text-bg-secondary">No embargo requested</span>
+		<% if embargo_request&.declined? %>
+			<p class="mb-0">Your earlier embargo request was declined.</p>
+			<% if embargo_request.decision_notes.present? %>
+				<p class="mb-0"><strong>Decision notes:</strong> <%= embargo_request.decision_notes %></p>
+			<% end %>
+		<% end %>
 	</div>
 <% elsif embargo_request.present? %>
 	<div class="alert alert-info" role="status">

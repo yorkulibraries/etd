@@ -1,0 +1,11 @@
+<%= @student.name %> submitted an embargo request for review.
+
+Thesis: <%= @thesis.title %>
+Thesis status: <%= @thesis.status.humanize %>
+Request type: <%= @request.extension? ? 'Extension' : 'New request' %>
+Reason: <%= @request.reason_label %>
+Requested length: <%= pluralize(@request.requested_duration_months, 'month') %>
+Submitted: <%= @request.submitted_at&.in_time_zone(EmbargoRequest::TORONTO_TIME_ZONE)&.strftime('%B %-d, %Y') %>
+
+Review the request and its documents in ETD:
+<%= @thesis_url %>

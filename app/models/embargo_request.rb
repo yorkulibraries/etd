@@ -27,7 +27,19 @@ class EmbargoRequest < ApplicationRecord
     personal_safety: 3
   }
 
+  STRING_FIELDS = %i[contact_phone contact_email graduate_program_director_name graduate_program_director_email
+                     supervisor_name supervisor_email].freeze
+  EMAIL_FIELDS = %i[contact_email graduate_program_director_email supervisor_email].freeze
+  RATIONALE_MAX_LENGTH = 10_000
+
+  before_validation :strip_email_fields
+
   validates :request_type, :status, presence: true
+  # Limits match the MySQL columns (varchar 255, text) so long input gets a
+  # message instead of a database error.
+  validates(*STRING_FIELDS, length: { maximum: 255 })
+  validates :rationale, length: { maximum: RATIONALE_MAX_LENGTH }
+  validate :no_four_byte_characters
   validate :one_open_request_per_thesis, if: -> { draft? || submitted? }
   validate :decided_request_is_immutable, on: :update
 
@@ -108,7 +120,7 @@ class EmbargoRequest < ApplicationRecord
     with_lock do
       errors.clear
       unless submitted?
-        errors.add(:base, 'This request has already been decided.')
+        errors.add(:base, draft? ? 'Only submitted requests can be decided.' : 'This request has already been decided.')
         next
       end
 
@@ -182,6 +194,24 @@ class EmbargoRequest < ApplicationRecord
     return if thesis.embargo_requests.approved.where.not(id: id).exists?
 
     errors.add(:request_type, 'requires a previously approved embargo request')
+  end
+
+  def strip_email_fields
+    EMAIL_FIELDS.each do |field|
+      value = self[field]
+      self[field] = value.strip if value.is_a?(String)
+    end
+  end
+
+  # The embargo_requests table is utf8mb3 on MySQL, which cannot store emoji
+  # and other 4-byte characters; saving one raises a database error.
+  def no_four_byte_characters
+    (STRING_FIELDS + [:rationale]).each do |field|
+      value = self[field]
+      next unless value.is_a?(String) && value.each_char.any? { |char| char.bytesize > 3 }
+
+      errors.add(field, "can't include emoji or other special symbols")
+    end
   end
 
   def supervisor_letter_present

@@ -17,7 +17,123 @@ class Theses::EmbargoRequestsControllerTest < ActionController::TestCase
     post :select, params: selection_params('not_requested')
 
     assert @thesis.reload.embargo_not_requested?
-    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_REVIEW)
+    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+  end
+
+  test 'student can still make the embargo choice after submitting the thesis' do
+    @thesis.update_column(:status, Thesis::UNDER_REVIEW)
+
+    post :select, params: selection_params('requested')
+
+    assert @thesis.reload.embargo_requested?
+    assert_equal 1, @thesis.embargo_requests.draft.count
+    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_EMBARGO, anchor: 'request-form')
+  end
+
+  test 'student cannot submit a new-request draft once the thesis is published' do
+    request = requested_draft
+    request.update!(full_request_attributes)
+    create(:document, thesis: @thesis, user: @student, embargo_request: request,
+                      usage: :embargo_letter, supplemental: true,
+                      file: fixture_file_upload('pdf-document.pdf'))
+    @thesis.update_column(:status, Thesis::PUBLISHED)
+
+    post :submit, params: request_params_for(request)
+
+    assert request.reload.draft?
+  end
+
+  test 'student cannot turn an extension into a new request and submit it after publishing' do
+    @thesis.update_columns(status: Thesis::PUBLISHED, embargo_selection: Thesis.embargo_selections[:requested])
+    extension = @thesis.embargo_requests.create!(request_type: :extension, status: :draft)
+    create(:document, thesis: @thesis, user: @student, embargo_request: extension,
+                      usage: :embargo_letter, supplemental: true,
+                      file: fixture_file_upload('pdf-document.pdf'))
+
+    patch :update, params: request_params_for(extension, full_request_attributes.merge(request_type: 'new_request'))
+                     .merge(submit_request: '1')
+
+    extension.reload
+    assert extension.draft?
+    assert extension.extension?
+  end
+
+  # Bug hunt 2026-11-26: these inputs gave a 500 on MySQL instead of a message.
+  test 'saving a draft with a value longer than the database column shows a message' do
+    request = requested_draft
+
+    patch :update, params: request_params_for(request, supervisor_name: 'a' * 256)
+
+    assert_response :unprocessable_entity
+    assert_match 'too long', response.body
+    assert_equal @thesis.supervisor, request.reload.supervisor_name
+  end
+
+  test 'saving a draft with a very long rationale shows a message' do
+    request = requested_draft
+
+    patch :update, params: request_params_for(request, rationale: 'a' * 10_001)
+
+    assert_response :unprocessable_entity
+    assert_match 'too long', response.body
+  end
+
+  test 'saving a draft with an emoji shows a message instead of failing' do
+    request = requested_draft
+
+    patch :update, params: request_params_for(request, rationale: "We need time \u{1F642}")
+
+    assert_response :unprocessable_entity
+    assert_match 'emoji', response.body
+    assert_nil request.reload.rationale
+  end
+
+  test 'spaces around email addresses are removed' do
+    request = requested_draft
+
+    patch :update, params: request_params_for(request, contact_email: ' student@example.com ',
+                                                       supervisor_email: "supervisor@example.com\n")
+
+    request.reload
+    assert_equal 'student@example.com', request.contact_email
+    assert_equal 'supervisor@example.com', request.supervisor_email
+  end
+
+  test 'student cannot change the request type on the form' do
+    request = requested_draft
+
+    patch :update, params: request_params_for(request, request_type: 'extension')
+
+    assert request.reload.new_request?
+  end
+
+  test 'student cannot start an extension once the thesis is rejected' do
+    approved = create(:submitted_embargo_request, thesis: @thesis)
+    approved.approve(decided_by: create(:user, role: User::ADMIN), approved_until: EmbargoRequest.toronto_today + 1.year)
+    @thesis.update_column(:status, Thesis::REJECTED)
+
+    assert_no_difference 'EmbargoRequest.count' do
+      post :create, params: { student_id: @student.id, thesis_id: @thesis.id }
+    end
+  end
+
+  test 'pressing submit again on a submitted request goes to the status page' do
+    request = create(:submitted_embargo_request, thesis: @thesis)
+
+    post :submit, params: request_params_for(request)
+
+    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+    assert_equal 'This embargo request was already submitted.', flash[:notice]
+  end
+
+  test 'student cannot start an embargo request once the thesis is published' do
+    @thesis.update_column(:status, Thesis::PUBLISHED)
+
+    assert_no_difference 'EmbargoRequest.count' do
+      post :select, params: selection_params('requested')
+    end
+
+    assert @thesis.reload.embargo_undecided?
   end
 
   test 'choosing yes creates or restores one draft' do
@@ -80,18 +196,32 @@ class Theses::EmbargoRequestsControllerTest < ActionController::TestCase
 
     assert @thesis.reload.embargo_requested?
     assert request.reload.approved?
-    assert_equal 'An embargo request with a decision cannot be cancelled.', flash[:alert]
+    assert_equal 'An approved embargo cannot be cancelled.', flash[:alert]
   end
 
-  test 'student cannot cancel a declined request by selecting no' do
+  test 'student may choose no after a declined request' do
     request = create(:embargo_request, thesis: @thesis, status: :declined)
     @thesis.update!(embargo_selection: :requested)
 
     post :select, params: selection_params('not_requested')
 
-    assert @thesis.reload.embargo_requested?
+    assert @thesis.reload.embargo_not_requested?
     assert request.reload.declined?
-    assert_equal 'An embargo request with a decision cannot be cancelled.', flash[:alert]
+  end
+
+  test 'choosing yes after a decline starts a new draft copied from the declined request' do
+    declined = create(:embargo_request, thesis: @thesis, status: :declined, **full_request_attributes)
+    @thesis.update!(embargo_selection: :requested)
+
+    assert_difference 'EmbargoRequest.count', 1 do
+      post :select, params: selection_params('requested')
+    end
+
+    draft = @thesis.embargo_requests.draft.sole
+    assert draft.new_request?
+    assert_equal declined.rationale, draft.rationale
+    assert_equal declined.supervisor_email, draft.supervisor_email
+    assert declined.reload.declined?
   end
 
   test 'draft save persists draft fields without submitting' do
@@ -127,7 +257,39 @@ class Theses::EmbargoRequestsControllerTest < ActionController::TestCase
 
     assert request.reload.submitted?
     assert_not_nil request.submitted_at
-    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_REVIEW)
+    assert_redirected_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS)
+  end
+
+  test 'submitting a request emails the student a receipt and alerts staff when an address is set' do
+    AppSettings.email_embargo_request_recipients = 'etd-staff@example.com, not-an-address'
+    request = requested_draft
+    request.update!(full_request_attributes)
+    create(:document, thesis: @thesis, user: @student, embargo_request: request,
+                      usage: :embargo_letter, supplemental: true,
+                      file: fixture_file_upload('pdf-document.pdf'))
+
+    assert_enqueued_email_with StudentMailer, :embargo_submitted_email, args: [request] do
+      assert_enqueued_email_with EmbargoRequestMailer, :staff_submission_email, args: [request] do
+        post :submit, params: request_params_for(request)
+      end
+    end
+    assert_equal 2, enqueued_jobs.size
+  ensure
+    AppSettings.email_embargo_request_recipients = nil
+  end
+
+  test 'submitting a request sends only the student receipt when no staff address is set' do
+    AppSettings.email_embargo_request_recipients = ''
+    request = requested_draft
+    request.update!(full_request_attributes)
+    create(:document, thesis: @thesis, user: @student, embargo_request: request,
+                      usage: :embargo_letter, supplemental: true,
+                      file: fixture_file_upload('pdf-document.pdf'))
+
+    assert_enqueued_email_with StudentMailer, :embargo_submitted_email, args: [request] do
+      post :submit, params: request_params_for(request)
+    end
+    assert_equal 1, enqueued_jobs.size
   end
 
   test 'draft cannot submit after the student selects no embargo' do

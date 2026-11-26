@@ -191,6 +191,33 @@ class ThesesTest < ApplicationSystemTestCase
     assert_equal 'submitted', request.reload.status
   end
 
+  # Bug hunt 2026-11-26: accepted theses held by an embargo request vanished
+  # from the Accepted tab and the dashboard counts.
+  test 'accepted theses held by an embargo request stay in the accepted tab with a label' do
+    staff = FactoryGirl.create(:user, role: User::STAFF)
+    pending = FactoryGirl.create(:thesis, status: Thesis::ACCEPTED, title: 'Pending embargo thesis')
+    FactoryGirl.create(:submitted_embargo_request, thesis: pending)
+    held = FactoryGirl.create(:thesis, status: Thesis::ACCEPTED, title: 'Approved embargo thesis')
+    approval = FactoryGirl.create(:submitted_embargo_request, thesis: held)
+    approval.approve(decided_by: staff, approved_until: Date.new(2027, 6, 30))
+    FactoryGirl.create(:thesis, status: Thesis::ACCEPTED, title: 'Permanent embargo thesis', embargoed: true)
+    FactoryGirl.create(:thesis, status: Thesis::PUBLISHED, embargoed: true)
+
+    login_as(staff)
+    visit root_url(which: Thesis::ACCEPTED)
+    assert_selector "#thesis_link_#{pending.id}", text: 'Pending embargo thesis'
+    assert_selector "#thesis_link_#{held.id}", text: 'Approved embargo thesis'
+    assert_text 'Embargo request pending'
+    assert_text 'Embargoed until June 30, 2027'
+    assert_no_text 'Permanent embargo thesis'
+    page.save_screenshot(Rails.root.join('tmp/e2e-embargo/10-accepted-tab-embargo-labels.png').to_s)
+
+    visit reports_dashboard_path
+    assert_selector '.row', text: /Currently Accepted\s*2/
+    assert_selector '.row', text: /Currently Published\s*0/
+    assert_selector '.row', text: /Currently Permanently Embargoed\s*2/
+  end
+
   test 'staff opens and approves a pending embargo request' do
     @thesis_01.update!(embargo_selection: :requested)
     create_primary_document(@thesis_01)

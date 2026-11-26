@@ -32,7 +32,7 @@ class HomeController < ApplicationController
         @theses = Thesis.under_review.order('updated_at desc')
         @which = params[:which]
       when Thesis::ACCEPTED
-        @theses = Thesis.accepted.order('updated_at desc')
+        @theses = Thesis.accepted.includes(:embargo_requests).order('updated_at desc')
         @which = params[:which]
       else
         @theses = Thesis.open_or_returned.order('updated_at desc')

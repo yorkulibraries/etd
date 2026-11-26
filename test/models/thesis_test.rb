@@ -21,55 +21,57 @@ class ThesisTest < ActiveSupport::TestCase
 
   should have_many(:embargo_requests).dependent(:destroy)
 
-  should 'complete the embargo step when no request is needed' do
-    thesis = build(:thesis, embargo_selection: :not_requested)
-
-    assert thesis.embargo_not_requested?
-    assert thesis.embargo_step_complete?
-  end
-
-  should 'complete the embargo step when an approved request exists' do
-    thesis = create(:thesis, embargo_selection: :requested)
-    approved_request = create(:embargo_request, thesis: thesis, status: :approved)
-
-    assert thesis.embargo_requested?
-    assert thesis.embargo_step_complete?
-    assert_equal approved_request, thesis.current_embargo_request
-  end
-
-  should 'require a completed embargo step before a student submits for review' do
+  should 'let a student submit for review before choosing an embargo' do
     student = create(:student)
     thesis = build(:thesis, student: student, current_user: student, embargo_selection: :undecided,
                             loc_subjects: create_list(:loc_subject, 1))
 
-    assert_not thesis.valid?(:submit_for_review)
-    assert_includes thesis.errors[:base], 'Complete the embargo step before submitting for review.'
-
-    thesis.embargo_selection = :not_requested
     assert thesis.valid?(:submit_for_review)
   end
 
-  should 'require a requested embargo to leave draft before a student submits for review' do
+  should 'let a student submit for review while an embargo request is still a draft' do
     student = create(:student)
     thesis = create(:thesis, student: student, embargo_selection: :requested, loc_subjects: create_list(:loc_subject, 1))
     create(:embargo_request, thesis: thesis, status: :draft)
     thesis.current_user = student
 
-    assert_not thesis.valid?(:submit_for_review)
-    assert_includes thesis.errors[:base], 'Complete the embargo step before submitting for review.'
+    assert thesis.valid?(:submit_for_review)
   end
 
-  should 'reject submission when a newer extension draft follows an approved request' do
-    student = create(:student)
-    thesis = create(:thesis, student: student, embargo_selection: :requested,
-                            loc_subjects: create_list(:loc_subject, 1))
+  should 'keep the embargo step available until the thesis is published or rejected' do
+    thesis = build(:thesis)
+
+    [Thesis::OPEN, Thesis::RETURNED, Thesis::UNDER_REVIEW, Thesis::ACCEPTED].each do |status|
+      thesis.status = status
+      assert thesis.embargo_step_available?, "expected embargo step available when #{status}"
+    end
+
+    [Thesis::PUBLISHED, Thesis::REJECTED].each do |status|
+      thesis.status = status
+      assert_not thesis.embargo_step_available?, "expected embargo step closed when #{status}"
+    end
+  end
+
+  should 'reopen the embargo choice after a decline but not while a request is pending or approved' do
+    thesis = create(:thesis, status: Thesis::UNDER_REVIEW, embargo_selection: :requested)
+    assert thesis.embargo_choice_open?
+
+    request = create(:submitted_embargo_request, thesis: thesis)
+    assert_not thesis.embargo_choice_open?
+
+    request.update_column(:status, EmbargoRequest.statuses[:declined])
+    assert thesis.embargo_choice_open?
+
+    create(:embargo_request, thesis: thesis, status: :approved)
+    assert_not thesis.embargo_choice_open?
+  end
+
+  should 'treat a newer extension draft as the current request after an approval' do
+    thesis = create(:thesis, embargo_selection: :requested)
     create(:embargo_request, thesis: thesis, status: :approved)
     extension_draft = create(:embargo_request, thesis: thesis, request_type: :extension, status: :draft)
-    thesis.current_user = student
 
     assert_equal extension_draft, thesis.current_embargo_request
-    assert_not thesis.valid?(:submit_for_review)
-    assert_includes thesis.errors[:base], 'Complete the embargo step before submitting for review.'
   end
   
   ## VALIDATIONS

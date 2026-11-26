@@ -52,11 +52,10 @@ class StudentViewControllerTest < ActionController::TestCase
       assert_template 'upload'
       get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_REVIEW }
       assert_response :success
-      assert_template 'embargo'
-      assert_equal 'Choose whether you are requesting an embargo before continuing.', flash[:alert]
+      assert_template 'upload'
     end
 
-    should 'render the embargo step and gate later steps until selection is made' do
+    should 'not hold the licence and submit steps back while the embargo choice is undecided' do
       thesis = create(:thesis, student: @student, embargo_selection: :undecided)
       create(:document, thesis_id: thesis.id, user_id: @student.id, supplemental: false,
                         file: fixture_file_upload('Tony_Rich_E_2012_Phd.pdf'))
@@ -67,8 +66,64 @@ class StudentViewControllerTest < ActionController::TestCase
 
       get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_REVIEW }
       assert_response :success
+      assert_template 'review'
+
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_SUBMIT }
+      assert_response :success
+      assert_template 'submit'
+      assert_includes response.body, 'the last step asks whether you need an embargo'
+    end
+
+    should 'keep the embargo step open after submission until the thesis is published' do
+      thesis = create(:thesis, student: @student, status: Thesis::UNDER_REVIEW, embargo_selection: :undecided)
+      create_primary_document(thesis)
+
+      [Thesis::UNDER_REVIEW, Thesis::ACCEPTED].each do |status|
+        thesis.update_column(:status, status)
+        get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_EMBARGO }
+        assert_response :success
+        assert_template 'embargo'
+        assert_includes response.body, 'Do you need an embargo?'
+        assert_includes response.body, 'Go to thesis status'
+      end
+
+      thesis.update_column(:status, Thesis::PUBLISHED)
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_EMBARGO }
+      assert_response :success
+      assert_template 'status'
+      refute_includes response.body, 'Choose whether you need an embargo'
+    end
+
+    should 'link back to the embargo step from status after submission' do
+      thesis = create(:thesis, student: @student, status: Thesis::UNDER_REVIEW, embargo_selection: :undecided)
+      create_primary_document(thesis)
+
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_STATUS }
+      assert_includes response.body, 'Choose whether you need an embargo'
+
+      thesis.update!(embargo_selection: :not_requested)
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_STATUS }
+      assert_includes response.body, 'Request an embargo'
+
+      thesis.update!(embargo_selection: :requested)
+      request = create(:embargo_request, thesis: thesis, status: :draft)
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_STATUS }
+      assert_includes response.body, 'Continue your embargo request'
+
+      request.update_column(:status, EmbargoRequest.statuses[:submitted])
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_STATUS }
+      refute_includes response.body, student_view_thesis_process_path(thesis, Thesis::PROCESS_EMBARGO)
+    end
+
+    should 'offer a new request on the embargo step after a decline' do
+      thesis = create(:thesis, student: @student, status: Thesis::UNDER_REVIEW, embargo_selection: :requested)
+      create(:embargo_request, thesis: thesis, status: :declined, decision_notes: 'Missing approval letter.')
+
+      get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_EMBARGO }
+
       assert_template 'embargo'
-      assert_equal 'Choose whether you are requesting an embargo before continuing.', flash[:alert]
+      assert_includes response.body, 'Missing approval letter.'
+      assert_includes response.body, 'Choose yes to start a new request.'
     end
 
     should 'preserve review access for a closed thesis with an undecided embargo selection' do
@@ -102,11 +157,12 @@ class StudentViewControllerTest < ActionController::TestCase
       get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_EMBARGO }
 
       assert_response :success
-      assert_includes response.body, 'No embargo request has been selected.'
+      assert_includes response.body, 'You chose not to request an embargo.'
       refute_includes response.body, 'Embargo request draft</h3>'
       assert_includes response.body, 'aria-current="step"'
-      assert_operator response.body.index('title="Upload Files"'), :<, response.body.index('title="Embargo request"')
-      assert_operator response.body.index('title="Embargo request"'), :<, response.body.index('title="Review licences"')
+      assert_operator response.body.index('title="Review licences"'), :<, response.body.index('title="Submit For Review"')
+      assert_operator response.body.index('title="Submit For Review"'), :<, response.body.index('title="Embargo request"')
+      assert_operator response.body.index('title="Embargo request"'), :<, response.body.index('title="Check Thesis Status"')
     end
 
     should 'load thesis object and display or redirect to proper process step' do
@@ -164,24 +220,16 @@ class StudentViewControllerTest < ActionController::TestCase
       assert_template 'status'
     end
 
-    should 'show the submitted embargo summary on the final submission step' do
+    should 'not show embargo details on the submit step now that embargo comes after it' do
       thesis = create(:thesis, student: @student, embargo_selection: :requested)
-      request = create(:submitted_embargo_request, thesis: thesis)
-      request.update!(submitted_at: Time.zone.parse('2026-07-28 10:00:00'))
-      document = create(:document, thesis: thesis, user: @student, embargo_request: request, usage: :embargo,
-                                   supplemental: true, file: fixture_file_upload('pdf-document.pdf'))
+      create(:submitted_embargo_request, thesis: thesis)
       create_primary_document(thesis)
 
       get :thesis_process_router, params: { id: thesis.id, process_step: Thesis::PROCESS_SUBMIT }
 
       assert_response :success
-      assert_equal request, assigns(:embargo_request)
-      assert_includes response.body, 'Pending staff review'
-      assert_includes response.body, request.reason_label
-      assert_includes response.body, '12 months'
-      assert_includes response.body, document.name
-      refute_includes response.body, student_thesis_document_path(@student, thesis, document)
-      assert_includes response.body, 'Review embargo request'
+      refute_includes response.body, 'Pending staff review'
+      refute_includes response.body, 'the last step asks whether you need an embargo'
     end
 
     should 'show a pending embargo outcome on status' do

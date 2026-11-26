@@ -48,12 +48,20 @@ class Ability
         request.thesis.student_id == user.id
       end
 
+      # New requests close once the thesis is published; extensions stay open.
       can :submit, EmbargoRequest do |request|
-        request.thesis.student_id == user.id && request.draft?
+        request.thesis.student_id == user.id &&
+          request.draft? &&
+          (request.extension? || request.thesis.embargo_step_available?) &&
+          request.thesis.status != Thesis::REJECTED
       end
 
       can :create, EmbargoRequest do |request|
-        request.thesis.student_id == user.id
+        request.thesis.student_id == user.id && request.thesis.status != Thesis::REJECTED
+      end
+
+      can :choose_embargo, Thesis do |thesis|
+        thesis.student_id == user.id && thesis.embargo_step_available?
       end
 
       can [:edit, :update, :read, :submit_for_review, :organize_student_information, :accept_licences], Thesis do |thesis|

@@ -10,18 +10,11 @@ class Thesis < ApplicationRecord
   validates_presence_of :student_id, message: 'A student must be selected before thesis can be created.'
   validates_presence_of :abstract, if: :updating_by_student?
   validate :certify_content_correct_present, if: :updating_by_student?, on: :submit_for_review
-  validate :embargo_step_completed, if: :updating_by_student?, on: :submit_for_review
 
   def certify_content_correct_present
     if certify_content_correct.blank?
       errors.add(:base, "Please check the ‘I certify that the content is correct’ button to proceed")
     end
-  end
-
-  def embargo_step_completed
-    return if embargo_step_complete?
-
-    errors.add(:base, 'Complete the embargo step before submitting for review.')
   end
 
   validates_presence_of :lac_licence_agreement, :yorkspace_licence_agreement, :etd_licence_agreement, if: :updating_by_student?, on: :accept_licences
@@ -131,11 +124,13 @@ class Thesis < ApplicationRecord
     blocked_ids = EmbargoRequest.publication_blocking(on: on).select(:thesis_id)
     where(embargoed: false).where.not(id: blocked_ids)
   }
-  scope :accepted, -> { where(status: ACCEPTED).publication_eligible }
-  scope :published, -> { where(status: PUBLISHED).publication_eligible }
+  # Staff lists and counts. A thesis held only by an embargo request stays
+  # listed (with a label); publishing uses publication_eligible/ready_to_publish.
+  scope :accepted, -> { where(status: ACCEPTED, embargoed: false) }
+  scope :published, -> { where(status: PUBLISHED, embargoed: false) }
   scope :returned, -> { where('status = ? ', RETURNED) }
   scope :with_embargo, -> { where('embargoed = ? ', true) }
-  scope :without_embargo, -> { publication_eligible }
+  scope :without_embargo, -> { where(embargoed: false) }
   scope :open_or_returned, -> { where('status = ? OR status = ?', OPEN, RETURNED) }
 
   def abstract=(text)
@@ -148,13 +143,27 @@ class Thesis < ApplicationRecord
       embargo_requests.order(created_at: :desc).first
   end
 
-  def embargo_step_complete?
-    return true if embargo_not_requested?
+  # Students can start or change an embargo request at any point until the
+  # thesis is published (or rejected), including after submitting it for review.
+  def embargo_step_available?
+    [OPEN, RETURNED, UNDER_REVIEW, ACCEPTED].include?(status)
+  end
 
-    completed_statuses = %w[submitted approved declined]
-    current_request = current_embargo_request
+  # Shown to staff because thesis submission no longer waits on the embargo
+  # step, and only submitted or approved requests hold back publishing.
+  def embargo_staff_warning
+    return unless embargo_step_available?
+    return 'The student has not answered the embargo question yet. Check with them before publishing.' if embargo_undecided?
+    return unless embargo_requested? && embargo_requests.draft.where(request_type: EmbargoRequest.request_types[:new_request]).exists?
 
-    embargo_requested? && current_request.present? && completed_statuses.include?(current_request.status)
+    'The student started an embargo request but has not submitted it. A draft does not hold back publishing.'
+  end
+
+  # The yes/no embargo choice stays open until a request is waiting for staff
+  # or has been approved. After a decline the student may choose again.
+  def embargo_choice_open?
+    embargo_step_available? &&
+      !embargo_requests.where(status: EmbargoRequest.statuses.values_at('submitted', 'approved')).exists?
   end
 
   def assign_degree_name_and_level
@@ -214,6 +223,17 @@ class Thesis < ApplicationRecord
   end
 
   # Return theses that are ready to publish. Status: ACCEPTED + PublisheDate: Today or before
+  # Short note for staff lists when an embargo request holds the thesis back.
+  def embargo_request_hold_label(on: EmbargoRequest.toronto_today)
+    requests = embargo_requests.to_a
+    return 'Embargo request pending' if requests.any?(&:submitted?)
+
+    approved = requests.select { |request| request.approved? && request.approved_until.present? && request.approved_until >= on }
+    return if approved.empty?
+
+    "Embargoed until #{approved.map(&:approved_until).max.strftime('%B %-d, %Y')}"
+  end
+
   def self.ready_to_publish(on: EmbargoRequest.toronto_today)
     where(status: ACCEPTED).publication_eligible(on: on).where('published_date <= ?', on)
   end

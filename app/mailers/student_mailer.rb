@@ -45,6 +45,14 @@ class StudentMailer < ApplicationMailer
     mail to: map_recipients(recipients), subject: @message_subject.strip if AppSettings.email_status_change_allow
   end
 
+  def embargo_submitted_email(request)
+    @request = request
+    @thesis = request.thesis
+    @status_url = student_view_thesis_process_url(@thesis, Thesis::PROCESS_STATUS)
+
+    mail to: request.contact_email, subject: 'We received your ETD embargo request'
+  end
+
   def embargo_decision_email(request)
     @request = request
     @thesis = request.thesis

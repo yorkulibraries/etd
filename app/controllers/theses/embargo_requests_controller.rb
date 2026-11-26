@@ -5,7 +5,7 @@ module Theses
     before_action :load_student_and_thesis
 
     def select
-      authorize! :update, @thesis
+      authorize! :choose_embargo, @thesis
       selection = params[:embargo_selection]
       unless %w[not_requested requested].include?(selection)
         return redirect_to embargo_step_path, alert: 'Choose whether you are requesting an embargo.'
@@ -13,7 +13,7 @@ module Theses
 
       cancellation_alert = nil
       @thesis.with_lock do
-        authorize! :update, @thesis
+        authorize! :choose_embargo, @thesis
         cancellation_alert = cancellation_alert_for(selection)
         next if cancellation_alert
 
@@ -23,8 +23,12 @@ module Theses
 
       return redirect_to embargo_step_path, alert: cancellation_alert if cancellation_alert
 
-      redirect_to selection == 'requested' ? embargo_step_path :
-                    student_view_thesis_process_path(@thesis, Thesis::PROCESS_REVIEW)
+      if selection == 'requested'
+        redirect_to embargo_step_path(anchor: 'request-form')
+      else
+        redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS),
+                    notice: 'Saved: no embargo requested. You can come back to the embargo step until your thesis is published.'
+      end
     end
 
     def create
@@ -35,7 +39,7 @@ module Theses
         previous = @thesis.embargo_requests.approved.order(decided_at: :desc).first
         next false unless previous
 
-        request = @thesis.embargo_requests.build(extension_attributes_from(previous))
+        request = @thesis.embargo_requests.build(copied_request_attributes(previous).merge(request_type: :extension))
         authorize! :create, request
         request.save
       end
@@ -53,6 +57,9 @@ module Theses
     end
 
     def update
+      # The Submit button posts this same form so typed changes are not lost.
+      return submit if params[:submit_request].present?
+
       saved = @thesis.with_lock do
         @request = @thesis.embargo_requests.find(params[:id])
         authorize! :update, @request
@@ -67,8 +74,14 @@ module Theses
 
     def submit
       selection_alert = nil
+      already_submitted = false
       submitted = @thesis.with_lock do
         @request = @thesis.embargo_requests.find(params[:id])
+        if @request.submitted?
+          authorize! :read, @request
+          already_submitted = true
+          next false
+        end
         unless @thesis.embargo_requested?
           authorize! :read, @request
           selection_alert = 'Select an embargo request before submitting it.'
@@ -76,12 +89,25 @@ module Theses
         end
 
         authorize! :submit, @request
+        if params[:embargo_request].present?
+          authorize! :update, @request
+          next false unless @request.update(request_params)
+
+          # Check again: the form can change the request type, and that
+          # changes who may submit. Raising here rolls the update back.
+          authorize! :submit, @request
+        end
         @request.submit_request
       end
       return redirect_to embargo_step_path, alert: selection_alert if selection_alert
+      if already_submitted
+        return redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS),
+                           notice: 'This embargo request was already submitted.'
+      end
 
       if submitted
-        redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_REVIEW),
+        queue_submission_emails(@request)
+        redirect_to student_view_thesis_process_path(@thesis, Thesis::PROCESS_STATUS),
                     notice: 'Embargo request submitted for staff review.'
       else
         render_embargo_step
@@ -121,7 +147,7 @@ module Theses
 
     def request_params
       params.require(:embargo_request).permit(
-        :request_type, :reason, :rationale, :requested_duration_months,
+        :reason, :rationale, :requested_duration_months,
         :contact_phone, :contact_email, :graduate_program_director_name,
         :graduate_program_director_email, :supervisor_name, :supervisor_email
       )
@@ -131,18 +157,29 @@ module Theses
       StudentMailer.embargo_decision_email(request).deliver_later
     end
 
+    def queue_submission_emails(request)
+      StudentMailer.embargo_submitted_email(request).deliver_later
+      EmbargoRequestMailer.staff_submission_email(request).deliver_later if EmbargoRequestMailer.staff_recipients.any?
+    end
+
     def decision_params
       params.require(:embargo_request).permit(:approved_until, :decision_notes)
     end
 
+    # A new draft is started the first time a student chooses "yes", and again
+    # after a declined request. Approved embargoes continue through extensions.
     def create_draft_request!
-      return if @thesis.embargo_requests.exists?
+      return unless @thesis.embargo_choice_open?
+      return if @thesis.embargo_requests.draft.exists?
 
-      request = @thesis.embargo_requests.build(
-        request_type: :new_request,
-        contact_email: default_contact_email,
-        supervisor_name: @thesis.supervisor
-      )
+      previous = @thesis.embargo_requests.declined.order(decided_at: :desc).first
+      attributes = if previous
+                     copied_request_attributes(previous).merge(request_type: :new_request)
+                   else
+                     { request_type: :new_request, contact_email: default_contact_email,
+                       supervisor_name: @thesis.supervisor }
+                   end
+      request = @thesis.embargo_requests.build(attributes)
       authorize! :create, request
       request.save!
     end
@@ -152,14 +189,13 @@ module Theses
 
       if @thesis.embargo_requests.submitted.exists?
         'A submitted embargo request cannot be cancelled.'
-      elsif @thesis.embargo_requests.where.not(status: EmbargoRequest.statuses[:draft]).exists?
-        'An embargo request with a decision cannot be cancelled.'
+      elsif @thesis.embargo_requests.approved.exists?
+        'An approved embargo cannot be cancelled.'
       end
     end
 
-    def extension_attributes_from(previous)
+    def copied_request_attributes(previous)
       {
-        request_type: :extension,
         reason: previous.reason,
         rationale: previous.rationale,
         requested_duration_months: previous.requested_duration_months,

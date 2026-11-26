@@ -38,19 +38,6 @@
 	   </div>
 	  </div>
 	</div>
-	<div class="col border p-2 m-1 rounded step <%= activate == Thesis::PROCESS_EMBARGO ? "bg-info-subtle border-info border-2" :"bg-light border-secondary border-1" %> <%= "disable" if block_thesis_changes?(@thesis) %>" <%= 'aria-current="step"'.html_safe if activate == Thesis::PROCESS_EMBARGO %>>
-	  <div class="row">
-	   <div class="col-lg-2 d-none d-lg-block">
-		<i class="position-relative top-50 translate-middle ms-3 fa-2x <%= activate == Thesis::PROCESS_EMBARGO ? "fa fa-hand-o-right" : "fa fa-circle-o" %>"></i>
-	   </div>
-	   <div class="col-lg-10 col-sm-12">
-		<span class="text-black ms-2" title="Embargo request">
-			Embargo<br/>
-			<strong class="ms-2">request</strong>
-		</span>
-	   </div>
-	  </div>
-	</div>
 	<div class="col border p-2 m-1 rounded step  <%= activate == Thesis::PROCESS_REVIEW  ? "bg-info-subtle border-info border-2" :"bg-light border-secondary border-1" %>" <%= 'aria-current="step"'.html_safe if activate == Thesis::PROCESS_REVIEW %>>
 	  <div class="row">
 	   <div class="col-lg-2 d-none d-lg-block">
@@ -75,6 +62,19 @@
 		<span class="text-black ms-2" title="Submit For Review">
 			Submit<br/>
 			<strong class="ms-2">for review</strong>
+		</span>
+	   </div>
+	  </div>
+	</div>
+	<div class="col border p-2 m-1 rounded step <%= activate == Thesis::PROCESS_EMBARGO ? "bg-info-subtle border-info border-2" :"bg-light border-secondary border-1" %> <%= "disable" unless @thesis.embargo_step_available? %>" <%= 'aria-current="step"'.html_safe if activate == Thesis::PROCESS_EMBARGO %>>
+	  <div class="row">
+	   <div class="col-lg-2 d-none d-lg-block">
+		<i class="position-relative top-50 translate-middle ms-3 fa-2x <%= activate == Thesis::PROCESS_EMBARGO ? "fa fa-hand-o-right" : "fa fa-circle-o" %>"></i>
+	   </div>
+	   <div class="col-lg-10 col-sm-12">
+		<span class="text-black ms-2" title="Embargo request">
+			Embargo<br/>
+			<strong class="ms-2">request</strong>
 		</span>
 	   </div>
 	  </div>
