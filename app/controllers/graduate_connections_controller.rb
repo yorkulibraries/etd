@@ -10,7 +10,9 @@ class GraduateConnectionsController < ApplicationController
     @student = current_user
     @email_connection = @student.graduate_email_connections.where(revoked_at: nil).order(:id).last
     @identities = @student.graduate_identities.where(provider: GraduateAuthentication::PROVIDERS).order(:provider)
-    @can_connect = GraduateAuthentication.ppy_student_session?(session, @student)
+    @ppy_session = GraduateAuthentication.ppy_student_session?(session, @student)
+    @sign_in_on = GraduateSignInSwitch.enabled?(@student)
+    @can_connect = @ppy_session && @sign_in_on
   end
 
   def staff_index

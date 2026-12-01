@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# The per-student switch for graduate sign-in. While it is off, a graduate
-# cannot connect Google or an emailed code on their own from an address on
-# their record. Staff invitations turn it on, and so does a student who
-# connects Google while signed in with Passport York.
+# The per-student switch for graduate sign-in. Only an administrator or
+# manager turns it on (directly, or by creating an invitation). While it is
+# off, a student cannot connect Google or an emailed code in any way, including
+# while signed in with Passport York.
 module GraduateSignInSwitch
   class << self
     def enabled?(user)

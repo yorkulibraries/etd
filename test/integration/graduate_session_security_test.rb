@@ -12,7 +12,7 @@ class GraduateSessionSecurityTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student, name: 'Graduate Session Private Student')
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current, name: 'Graduate Session Private Student')
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true
     OmniAuth.config.test_mode = true

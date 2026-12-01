@@ -9,7 +9,7 @@ class GoogleOnlyAuthenticationTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student, name: 'Google Only Graduate')
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current, name: 'Google Only Graduate')
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true
     OmniAuth.config.test_mode = true

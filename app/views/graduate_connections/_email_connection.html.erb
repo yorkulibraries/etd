@@ -19,6 +19,8 @@
     <% end %>
   <% elsif local_assigns[:staff] %>
     <p>No address is connected yet.</p>
+  <% elsif !GraduateSignInSwitch.enabled?(@student) %>
+    <p>No email sign-in address is connected yet. Email sign-in works once the Faculty of Graduate Studies sets up graduate sign-in for your record.</p>
   <% else %>
     <p>No email sign-in address is connected yet. Signing in with a code sent to an email address on the student record connects it. Contact FGS to connect a different address.</p>
   <% end %>

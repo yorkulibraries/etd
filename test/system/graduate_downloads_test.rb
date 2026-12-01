@@ -58,7 +58,7 @@ class GraduateDownloadsSystemTest < ActionDispatch::SystemTestCase
   end
 
   test 'graduate clicks authorized download and receives repeatable file artifact' do
-    student = create(:student, name: 'Synthetic Download Graduate')
+    student = create(:student, name: 'Synthetic Download Graduate', graduate_sign_in_enabled_at: Time.current)
     browser_ppy_login(student)
     visit graduate_connections_path
     click_button 'Connect Google'

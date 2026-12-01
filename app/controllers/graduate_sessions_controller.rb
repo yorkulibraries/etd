@@ -45,12 +45,12 @@ class GraduateSessionsController < ApplicationController
                                                   student.id == intent['student_id']
       identity = nil
       student.with_lock do
-        raise GraduateAuthentication::Rejected unless GraduateAuthentication.active_student?(student)
+        # Only an administrator or manager can turn graduate sign-in on.
+        raise GraduateAuthentication::Rejected unless GraduateAuthentication.active_student?(student) &&
+                                                    GraduateSignInSwitch.enabled?(student)
         Audited.audit_class.as_user(student) do
           identity = student.graduate_identities.create!(provider: provider, uid: uid, linked_by: student, link_method: 'ppy')
         end
-        # Passport York already proved who the student is.
-        GraduateSignInSwitch.enable_locked!(student: student, actor: student)
       end
       start_authentication_session(student, source: 'ppy')
       redirect_to graduate_connections_path, notice: "#{GraduateAuthentication.label(provider)} is connected."

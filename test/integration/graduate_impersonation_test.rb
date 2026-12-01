@@ -14,7 +14,7 @@ class GraduateImpersonationTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student, blocked: true, name: 'Blocked Support Student')
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current, blocked: true, name: 'Blocked Support Student')
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true
     OmniAuth.config.test_mode = true

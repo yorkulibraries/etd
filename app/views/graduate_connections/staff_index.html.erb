@@ -16,8 +16,6 @@
       <p>
         <% if enabler.nil? %>
           Turned on automatically because the graduate was already connected when this setting was added
-        <% elsif enabler.id == @student.id %>
-          Turned on when the student connected Google while signed in with Passport York
         <% else %>
           Turned on by <%= enabler.name %>
         <% end %>

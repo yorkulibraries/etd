@@ -8,6 +8,7 @@ require_relative '../support/graduate_email_browser_case'
 # - after it is on, Google or an emailed code still does not work
 # - after it is off, the graduate's Google account or open session still works
 # - a staff email invitation leaves it off
+# - a student signed in with Passport York connects Google while it is off
 # Screenshots: tmp/graduate-sign-in-switch/*.png
 class GraduateSignInSwitchBrowserTest < GraduateEmailBrowserCase
   DIR = Rails.root.join('tmp/graduate-sign-in-switch')
@@ -124,5 +125,15 @@ class GraduateSignInSwitchBrowserTest < GraduateEmailBrowserCase
     assert_selector 'h2', text: 'Graduate sign-in: On'
     assert_text "Turned on by #{@actor.name}"
     shot('8-on-after-email-invitation')
+  end
+
+  test 'a student signed in with Passport York cannot connect Google while it is off' do
+    browser_ppy_login(@student)
+    visit graduate_connections_path
+    assert_text 'Graduate sign-in is not set up for your record yet.'
+    assert_no_button 'Connect Google'
+    assert_text 'Email sign-in works once the Faculty of Graduate Studies sets up graduate sign-in for your record.'
+    assert_no_text 'Signing in with a code sent to an email address on the student record connects it.'
+    shot('9-student-page-off')
   end
 end

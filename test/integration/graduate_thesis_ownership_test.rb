@@ -11,9 +11,9 @@ class GraduateThesisOwnershipTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student)
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current)
     @thesis = create(:thesis, student: @student)
-    @other = create(:student, name: 'Foreign Contact Owner')
+    @other = create(:student, graduate_sign_in_enabled_at: Time.current, name: 'Foreign Contact Owner')
     @foreign_thesis = create(:thesis, student: @other)
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true

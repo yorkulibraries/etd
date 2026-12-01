@@ -20,9 +20,9 @@ class GraduateStaffBoundariesTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student, name: 'Boundary Owner Graduate')
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current, name: 'Boundary Owner Graduate')
     @own_thesis = create(:thesis, student: @student, title: 'Boundary Own Thesis')
-    @other = create(:student, name: 'Foreign Student Private Marker')
+    @other = create(:student, graduate_sign_in_enabled_at: Time.current, name: 'Foreign Student Private Marker')
     @foreign = create(:thesis, student: @other, title: 'Foreign Thesis Private Marker', status: Thesis::UNDER_REVIEW)
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true

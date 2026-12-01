@@ -1,7 +1,9 @@
 <% title "Graduate account connections" %>
 
 <p>Connected accounts let you sign in to your existing ETD student record after your Passport York access ends.</p>
-<% unless @can_connect %>
+<% if @ppy_session && !@sign_in_on %>
+  <div class="alert alert-info" role="status" data-graduate-sign-in-off>Graduate sign-in is not set up for your record yet. Contact the Faculty of Graduate Studies to set it up.</div>
+<% elsif !@can_connect %>
   <div class="alert alert-info" role="status">To add or remove a connection, sign in with Passport York as yourself or contact the Faculty of Graduate Studies.</div>
   <p><%= link_to "Sign in with Passport York", login_path %></p>
 <% end %>

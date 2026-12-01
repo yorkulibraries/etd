@@ -9,7 +9,7 @@ class GraduateDownloadsTest < ActionDispatch::IntegrationTest
 
   setup do
     host! '127.0.0.1:3210'
-    @student = create(:student)
+    @student = create(:student, graduate_sign_in_enabled_at: Time.current)
     @thesis = create(:thesis, student: @student)
     @document = create(:document, thesis: @thesis, user: @student, supplemental: false,
                        file: Rack::Test::UploadedFile.new('test/fixtures/files/pdf-document.pdf', 'application/pdf'))

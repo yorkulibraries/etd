@@ -12,7 +12,7 @@ require_relative '../support/graduate_oauth_flow'
 # - turning it off without the confirmation box
 # - turning it off leaves a Google account, invitation or session working
 # - a staff Google invitation leaves the switch off (email: browser test)
-# - a Passport York connection leaves the switch off
+# - a student turns it on themselves by connecting Google with Passport York
 # - the change history does not show who turned it on or off
 class GraduateSignInSwitchTest < ActionDispatch::IntegrationTest
   include GraduateOAuthFlow
@@ -124,11 +124,20 @@ class GraduateSignInSwitchTest < ActionDispatch::IntegrationTest
     assert_equal @manager.id, @student.graduate_sign_in_enabled_by_id
   end
 
-  test 'connecting Google while signed in with Passport York turns it on' do
+  test 'Passport York cannot connect Google until staff turn graduate sign-in on' do
     ppy_login(@student)
+    get graduate_connections_path
+    assert_includes response.body, 'Graduate sign-in is not set up for your record yet.'
+    assert_not_includes response.body, 'Connect Google'
+    assert_no_difference('GraduateIdentity.count') { complete_oauth }
+    assert_nil @student.reload.graduate_sign_in_enabled_at, 'A student cannot turn it on'
+
+    @student.update_columns(graduate_sign_in_enabled_at: Time.current, graduate_sign_in_enabled_by_id: @manager.id)
+    fresh_browser
+    ppy_login(@student)
+    get graduate_connections_path
+    assert_includes response.body, 'Connect Google'
     assert_difference('GraduateIdentity.count', 1) { complete_oauth }
-    @student.reload
-    assert @student.graduate_sign_in_enabled_at
-    assert_equal @student.id, @student.graduate_sign_in_enabled_by_id
+    assert_equal @manager.id, @student.reload.graduate_sign_in_enabled_by_id
   end
 end

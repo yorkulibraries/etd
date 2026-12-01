@@ -96,7 +96,7 @@ class GraduateAuthenticationSystemTest < ActionDispatch::SystemTestCase
   end
 
   test 'old Facebook records stay hidden in student settings and staff invitations' do
-    student = create(:student, name: 'Synthetic Google Only Graduate')
+    student = create(:student, name: 'Synthetic Google Only Graduate', graduate_sign_in_enabled_at: Time.current)
     manager = create(:user, role: User::MANAGER)
     GraduateIdentity.insert_all!([{
       student_id: student.id, provider: 'facebook', uid: 'legacy-browser-facebook',
@@ -146,7 +146,7 @@ class GraduateAuthenticationSystemTest < ActionDispatch::SystemTestCase
   end
 
   test 'actual PPY student connects returns socially and removes only with confirmation' do
-    student = create(:student, name: 'Synthetic Graduate Student')
+    student = create(:student, name: 'Synthetic Graduate Student', graduate_sign_in_enabled_at: Time.current)
     browser_ppy_login(student)
     find('.navbar .dropdown-toggle').click
     click_link 'Account connections'
