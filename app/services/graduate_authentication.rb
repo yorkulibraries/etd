@@ -10,9 +10,9 @@ module GraduateAuthentication
   FAILURE_MESSAGE = 'We could not complete graduate sign-in. Please try again. If your account is not connected, contact FGS for help.'
   # Shown only after Google verified the person owns the email, so it reveals
   # nothing about anyone else's address.
-  NOT_FOUND_MESSAGE = 'We could not find a student record with this Google account’s email address. ' \
+  NOT_FOUND_MESSAGE = 'We could not sign you in with this Google account. ' \
     'If you are a current student, sign in with Passport York. ' \
-    'If you have graduated, contact the Faculty of Graduate Studies to connect your email address.'
+    'If you have graduated, contact the Faculty of Graduate Studies to set up graduate sign-in or connect your email address.'
   class Rejected < StandardError; end
   class NoRecordMatch < Rejected; end
 

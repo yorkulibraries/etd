@@ -7,6 +7,48 @@
   <div class="alert alert-warning" role="alert">Connections cannot be changed for a blocked student or without an active administrator or manager account.</div>
 <% end %>
 
+<% sign_in_on = GraduateSignInSwitch.enabled?(@student) %>
+<section class="card mb-4" aria-labelledby="graduate-sign-in-heading" data-graduate-sign-in="<%= sign_in_on ? "on" : "off" %>">
+  <div class="card-body">
+    <h2 id="graduate-sign-in-heading" class="h4">Graduate sign-in: <%= sign_in_on ? "On" : "Off" %></h2>
+    <% if sign_in_on %>
+      <% enabler = @student.graduate_sign_in_enabled_by %>
+      <p>
+        <% if enabler.nil? %>
+          Turned on automatically because the graduate was already connected when this setting was added
+        <% elsif enabler.id == @student.id %>
+          Turned on when the student connected Google while signed in with Passport York
+        <% else %>
+          Turned on by <%= enabler.name %>
+        <% end %>
+        on <%= time_tag @student.graduate_sign_in_enabled_at, @student.graduate_sign_in_enabled_at.strftime("%B %-d, %Y at %H:%M %Z") %>.
+      </p>
+      <p>The graduate can sign in with Google or with a code sent to the YorkU email or alternate (non-YorkU) email on this record.</p>
+      <% if can_manage %>
+        <%= form_with url: student_graduate_sign_in_path(@student), method: :delete, local: true, data: { turbo: false } do %>
+          <div class="form-check mb-3">
+            <%= check_box_tag :confirmation, "1", false, id: "graduate_sign_in_off", required: true, class: "form-check-input", data: { graduate_confirmation: true } %>
+            <%= label_tag :graduate_sign_in_off, "Check this box to turn off graduate sign-in. This removes the connected Google account, email sign-in, pending invitations and graduate sessions.", class: "form-check-label" %>
+          </div>
+          <%= submit_tag "Turn off graduate sign-in", class: "btn btn-outline-danger" %>
+        <% end %>
+      <% end %>
+    <% else %>
+      <p>The graduate cannot sign in with Google or an emailed code yet. Turn this on only after you verify the student’s identity through an approved FGS process outside of the ETD system.</p>
+      <p>Once it is on, the graduate can sign in on their own using the YorkU email or alternate (non-YorkU) email on this record. If neither email works for them, create an invitation below instead. Creating an invitation also turns graduate sign-in on.</p>
+      <% if can_manage %>
+        <%= form_with url: student_graduate_sign_in_path(@student), method: :post, local: true, data: { turbo: false } do %>
+          <div class="form-check mb-3">
+            <%= check_box_tag :identity_verified, "1", false, id: "graduate_sign_in_identity_verified", required: true, class: "form-check-input", data: { graduate_confirmation: true } %>
+            <%= label_tag :graduate_sign_in_identity_verified, "I verified this student’s identity via an approved FGS process outside of the ETD system.", class: "form-check-label" %>
+          </div>
+          <%= submit_tag "Turn on graduate sign-in", class: "btn btn-primary" %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </div>
+</section>
+
 <section class="mb-4" aria-labelledby="staff-linked-accounts-heading">
   <h2 id="staff-linked-accounts-heading" class="h4">Linked accounts</h2>
   <% if @identities.any? %>
@@ -30,7 +72,7 @@
         <p class="mb-0">This student already has a Google account connected. To connect a different one, remove the current connection above first.</p>
       <% else %>
       <p>Before creating a connection invitation for a student or former student, first verify their identity through an approved Faculty of Graduate Studies (FGS) process outside of the ETD system.</p>
-      <p>Former students who added a Google email as a secondary non-YorkU email address to their account will be able to create a connection to the ETD system using their Google email on their own after logging into their Google account in the same browser.</p>
+      <p>Once graduate sign-in is on, former students who added a Google email as a secondary non-YorkU email address to their account will be able to create a connection to the ETD system using their Google email on their own after logging into their Google account in the same browser.</p>
       <p>Only use an invitation if the Google email is not on their FGS account as a secondary non-YorkU email address. Each invitation expires after 48 hours, can only be used once, and replaces any earlier unused invitation. No email is sent by the ETD system.</p>
       <% if providers.any? %>
         <%= form_with url: student_graduate_invitations_path(@student), method: :post, local: true, data: { turbo: false } do %>
@@ -90,7 +132,7 @@
       <% unless @email_connection %>
         <div class="alert alert-info" role="status" data-email-not-connected>
           <p class="fw-bold">No email sign-in address is connected yet.</p>
-          <p>The graduate can connect one on their own by signing in with a code sent to the YorkU email or alternate (non-YorkU) email below. This works only while that address is on this one student record.</p>
+          <p>Once graduate sign-in is on, the graduate can connect one on their own by signing in with a code sent to the YorkU email or alternate (non-YorkU) email below. This works only while that address is on this one student record.</p>
           <p class="mb-0">To use a different address, approve it below, then share the one-time invitation link with the graduate.</p>
         </div>
       <% end %>

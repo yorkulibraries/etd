@@ -11,7 +11,8 @@ class GraduateEmailRecordMatchTest < ActionDispatch::IntegrationTest
   self.use_transactional_tests = false
   setup do
     setup_flow
-    @student.update_columns(email: 'grad@yorku.ca', email_external: 'Grad.Personal@Example.com')
+    @student.update_columns(email: 'grad@yorku.ca', email_external: 'Grad.Personal@Example.com',
+                            graduate_sign_in_enabled_at: Time.current)
     @browser = SecureRandom.hex(32)
   end
   teardown { teardown_delivery }
@@ -105,6 +106,30 @@ class GraduateEmailRecordMatchTest < ActionDispatch::IntegrationTest
     code = otp_code_for(public_id: row.public_id)
     assert code
     @student.update_columns(email_external: 'changed@example.com')
+    assert_nil GraduateEmail::Verification.redeem!(challenge_public_id: row.public_id, browser_token: browser, code: code, ip: @ip)
+    assert_equal 0, GraduateEmailConnection.count
+  end
+
+  # Since 2026-12-01 staff must turn graduate sign-in on first.
+  test 'a_record_with_graduate_sign_in_off_never_sends' do
+    @student.update_columns(graduate_sign_in_enabled_at: nil)
+    assert_equal ['noop', 'noop'], request_for('grad.personal@example.com').then { |row| [row.purpose, row.state] }
+    assert_equal 0, GraduateEmailApproval.count
+  end
+
+  test 'turning_graduate_sign_in_off_before_delivery_or_redemption_fails_closed' do
+    row = request_for('grad.personal@example.com')
+    @student.update_columns(graduate_sign_in_enabled_at: nil)
+    deliver_row(row)
+    assert_nil otp_code_for(public_id: row.public_id), 'No code once graduate sign-in is off'
+
+    travel 2.minutes
+    @student.update_columns(graduate_sign_in_enabled_at: Time.current)
+    row = request_for('grad.personal@example.com', browser: (browser = SecureRandom.hex(32)))
+    deliver_row(row)
+    code = otp_code_for(public_id: row.public_id)
+    assert code
+    GraduateSignInSwitch.disable!(student: @student.reload, actor: @actor)
     assert_nil GraduateEmail::Verification.redeem!(challenge_public_id: row.public_id, browser_token: browser, code: code, ip: @ip)
     assert_equal 0, GraduateEmailConnection.count
   end

@@ -25,9 +25,9 @@
     <% google = providers.include?("google_oauth2") %>
     <p class="mt-4"><strong>Students who have graduated:</strong>
       <% if google && email_enabled %>
-        Sign-in with your Google account or a secondary, non-YorkU email that is part of your student record. If your secondary non-YorkU email is not part of your student record, contact the Faculty of Graduate Studies to connect it.
+        Sign-in with your Google account or a secondary, non-YorkU email that is part of your student record, once the Faculty of Graduate Studies has set up graduate sign-in for you. If it is not set up yet, or your secondary non-YorkU email is not part of your student record, contact the Faculty of Graduate Studies.
       <% elsif email_enabled %>
-        Sign-in with a secondary, non-YorkU email that is part of your student record. If your secondary non-YorkU email is not part of your student record, contact the Faculty of Graduate Studies to connect it.
+        Sign-in with a secondary, non-YorkU email that is part of your student record, once the Faculty of Graduate Studies has set up graduate sign-in for you. If it is not set up yet, or your secondary non-YorkU email is not part of your student record, contact the Faculty of Graduate Studies.
       <% else %>
         Sign-in with the option below. If you need help, contact the Faculty of Graduate Studies.
       <% end %>

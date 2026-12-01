@@ -41,6 +41,8 @@ Rails.application.routes.draw do
   get 'students/:student_id/graduate-connections' => 'graduate_connections#staff_index', as: :staff_student_graduate_connections
   delete 'students/:student_id/graduate-connections/:id' => 'graduate_connections#destroy', as: :student_graduate_connection
   post 'students/:student_id/graduate-invitations' => 'graduate_invitations#create', as: :student_graduate_invitations
+  post 'students/:student_id/graduate-sign-in' => 'graduate_sign_in_switches#create', as: :student_graduate_sign_in
+  delete 'students/:student_id/graduate-sign-in' => 'graduate_sign_in_switches#destroy'
   get 'students/:student_id/theses/:thesis_id/files/:id/download' => 'document_downloads#show', as: :download_student_thesis_document
 
   resources :export_logs, path: 'exports'

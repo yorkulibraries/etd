@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.0].define(version: 2026_11_10_120000) do
+ActiveRecord::Schema[7.0].define(version: 2026_12_01_120000) do
   create_table "action_text_rich_texts", charset: "utf8mb3", force: :cascade do |t|
     t.string "name", null: false
     t.text "body", size: :long
@@ -540,6 +540,9 @@ ActiveRecord::Schema[7.0].define(version: 2026_11_10_120000) do
     t.string "first_name"
     t.string "middle_name"
     t.string "last_name"
+    t.datetime "graduate_sign_in_enabled_at"
+    t.integer "graduate_sign_in_enabled_by_id"
+    t.index ["graduate_sign_in_enabled_by_id"], name: "index_users_on_graduate_sign_in_enabled_by_id"
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
@@ -575,4 +578,5 @@ ActiveRecord::Schema[7.0].define(version: 2026_11_10_120000) do
   add_foreign_key "thesis_invitations", "gem_records"
   add_foreign_key "thesis_invitations", "theses"
   add_foreign_key "thesis_invitations", "users", column: "student_id"
+  add_foreign_key "users", "users", column: "graduate_sign_in_enabled_by_id"
 end

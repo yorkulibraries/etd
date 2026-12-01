@@ -5,7 +5,8 @@ module GraduateEmail
   # (email) or secondary (email_external) contact. Policy (FGS, 2026-11-03):
   # proving ownership of that address, by an emailed code or a verified
   # Google email, may connect sign-in to that record. Anything ambiguous
-  # matches nothing, so FGS decides.
+  # matches nothing, so FGS decides. Since 2026-12-01 a match is used only
+  # when staff have turned graduate sign-in on for that student.
   module RecordMatch
     SEPARATORS = /[\s,;]+/
 
@@ -40,7 +41,8 @@ module GraduateEmail
         return unless owner
 
         student = User.where(id: owner).lock.first
-        return unless GraduateAuthentication.active_student?(student) && owner_id(normalized) == student.id
+        return unless GraduateAuthentication.active_student?(student) && GraduateSignInSwitch.enabled?(student) &&
+          owner_id(normalized) == student.id
 
         approvals = GraduateEmailApproval.where(student_id: student.id).order(:id).lock.to_a
         return if Enrollment.competing_locked(student_id: student.id, address: normalized, generation: control.generation, now: now).any?

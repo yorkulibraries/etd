@@ -44,7 +44,7 @@ class GraduateEmailSecurityTest < ActionDispatch::IntegrationTest
   # Record match policy (2026-11-03): one typed address from a record list may
   # enroll that exact address only; the list itself is never a recipient.
   test 'contact_lists_enroll_only_the_typed_address_and_staff_cannot_approve_lists' do
-    @student.update_columns(email: 'approved@example.com,other@example.com')
+    @student.update_columns(email: 'approved@example.com,other@example.com', graduate_sign_in_enabled_at: Time.current)
     csrf_post '/graduate/email/challenges', address: 'approved@example.com'
     assert_response :accepted
     rows = GraduateEmailChallenge.where.not(student_id: nil).to_a

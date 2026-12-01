@@ -11,8 +11,9 @@ class GraduateLoginLayoutTest < GraduateEmailBrowserCase
     assert_selector 'h1', text: 'Graduate Student Sign-In'
     ppy_intro = 'Current students: Sign-in with your Passport York.'
     grad_intro = 'Students who have graduated: Sign-in with your Google account or a secondary, non-YorkU email ' \
-                 'that is part of your student record. If your secondary non-YorkU email is not part of your student record, ' \
-                 'contact the Faculty of Graduate Studies to connect it.'
+                 'that is part of your student record, once the Faculty of Graduate Studies has set up graduate sign-in for you. ' \
+                 'If it is not set up yet, or your secondary non-YorkU email is not part of your student record, ' \
+                 'contact the Faculty of Graduate Studies.'
     assert_includes text, ppy_intro
     assert_includes text, grad_intro
 

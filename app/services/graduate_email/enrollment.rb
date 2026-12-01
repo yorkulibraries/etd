@@ -150,10 +150,12 @@ module GraduateEmail
       end
 
       # A pending staff approval needs a currently authorized approver. A record
-      # match has none; it needs the record to still list exactly this address.
+      # match has none; it needs the record to still list exactly this address
+      # and graduate sign-in to still be on for the student.
       def approval_authorized?(approval, users)
         if approval.source == 'record'
-          approval.approved_by_id.nil? && RecordMatch.owner_id(approval.normalized_address) == approval.student_id
+          approval.approved_by_id.nil? && GraduateSignInSwitch.enabled?(users[approval.student_id]) &&
+            RecordMatch.owner_id(approval.normalized_address) == approval.student_id
         else
           approval.source == 'staff' && authorized?(users[approval.approved_by_id])
         end

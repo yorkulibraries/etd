@@ -49,6 +49,8 @@ class GraduateSessionsController < ApplicationController
         Audited.audit_class.as_user(student) do
           identity = student.graduate_identities.create!(provider: provider, uid: uid, linked_by: student, link_method: 'ppy')
         end
+        # Passport York already proved who the student is.
+        GraduateSignInSwitch.enable_locked!(student: student, actor: student)
       end
       start_authentication_session(student, source: 'ppy')
       redirect_to graduate_connections_path, notice: "#{GraduateAuthentication.label(provider)} is connected."
@@ -126,13 +128,17 @@ class GraduateSessionsController < ApplicationController
   # Policy (FGS, 2026-11-03): a first Google sign-in connects to the one active
   # student record that lists the Google-verified email (primary or
   # secondary). Afterwards the Google subject is the key, never the email.
+  # Since 2026-12-01 this works only once staff turn graduate sign-in on.
   def record_match_sign_in(provider, uid)
     student_id = GraduateEmail::RecordMatch.owner_id(GraduateAuthentication.verified_email(request.env))
     student = Student.find_by(id: student_id) if student_id
-    raise GraduateAuthentication::NoRecordMatch unless GraduateAuthentication.active_student?(student)
+    # A record whose graduate sign-in is off gets the same answer as no record.
+    raise GraduateAuthentication::NoRecordMatch unless GraduateAuthentication.active_student?(student) &&
+                                                       GraduateSignInSwitch.enabled?(student)
 
     student.with_lock do
       email = GraduateAuthentication.verified_email(request.env)
+      raise GraduateAuthentication::NoRecordMatch unless GraduateSignInSwitch.enabled?(student)
       raise GraduateAuthentication::Rejected unless GraduateAuthentication.active_student?(student) &&
                                                   GraduateEmail::RecordMatch.owner_id(email) == student.id &&
                                                   student.graduate_identities.where(provider: provider).none?

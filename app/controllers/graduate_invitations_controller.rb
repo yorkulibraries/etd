@@ -19,6 +19,8 @@ class GraduateInvitationsController < ApplicationController
       @invitation, token = GraduateAuthenticationInvitation.issue!(student: @student, approved_by: current_user,
                                                                  provider: params[:provider])
     end
+    # Staff checked the student's identity, so graduate sign-in turns on too.
+    GraduateSignInSwitch.enable!(student: @student, actor: current_user)
     @invitation_url = "#{GraduateAuthentication.base_url}#{graduate_enroll_path}?#{URI.encode_www_form(token: token)}"
     render :created
   rescue GraduateAuthentication::Rejected, ActiveRecord::RecordInvalid

@@ -7,6 +7,7 @@ class Student < User
   validate :auto_populate_first_name, on: :create
   after_update :revoke_graduate_sessions_on_block
   belongs_to :created_by, foreign_key: 'created_by_id', class_name: 'User'
+  belongs_to :graduate_sign_in_enabled_by, class_name: 'User', optional: true
 
   validates_presence_of :sisid
   validates_uniqueness_of :sisid

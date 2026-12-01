@@ -8,7 +8,7 @@ class ThesisDeadlineGraduateSignInTest < GraduateEmailBrowserCase
   RECORD_ADDRESS = 'graduate.personal@example.com'
 
   setup do
-    @student.update_columns(email_external: RECORD_ADDRESS)
+    @student.update_columns(email_external: RECORD_ADDRESS, graduate_sign_in_enabled_at: Time.current)
     @thesis = create(:thesis, student: @student, title: 'Deadline Test Thesis')
   end
 

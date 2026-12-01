@@ -60,6 +60,8 @@ class GraduateEmailInvitationsController < ApplicationController
     @approval, token = GraduateEmail::Enrollment.issue!(student: @student, actor: current_user,
       address: @address, confirmed_address: params[:reviewed_address], identity_verified: true,
       impersonating: session[:return_to_user_id].present?, replacement: @replacement)
+    # Staff checked the student's identity, so graduate sign-in turns on too.
+    GraduateSignInSwitch.enable!(student: @student, actor: current_user)
     @invitation_url = "#{GraduateEmail.base_url}#{graduate_email_enroll_path}?#{URI.encode_www_form(token: token)}"
     render :created
   rescue GraduateEmail::Enrollment::Refused => error

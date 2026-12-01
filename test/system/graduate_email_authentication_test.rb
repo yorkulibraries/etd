@@ -22,10 +22,10 @@ class GraduateEmailAuthenticationTest < GraduateEmailBrowserCase
   end
 
   test 'graduate_connects_with_the_email_on_their_student_record' do
-    @student.update_columns(email_external: 'graduate.personal@example.com')
+    @student.update_columns(email_external: 'graduate.personal@example.com', graduate_sign_in_enabled_at: Time.current)
     visit graduate_email_path
     assert_text 'Enter an email address that is on your student record.'
-    assert_text 'If a non-YorkU email address is not on your student record or you have lost access'
+    assert_text 'a non-YorkU email address is not on your student record, or you have lost access'
     assert_no_text 'approved by the Faculty of Graduate Studies'
     request_login('Graduate.Personal@example.com')
     assert_text 'If you are a current student, sign in with Passport York.'

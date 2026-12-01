@@ -10,12 +10,13 @@ require_relative '../support/graduate_oauth_flow'
 class GraduateGoogleRecordMatchTest < ActionDispatch::IntegrationTest
   include GraduateOAuthFlow
 
-  NOT_FOUND = 'We could not find a student record with this Google account’s email address.'
+  NOT_FOUND = 'We could not sign you in with this Google account.'
 
   setup do
     host! '127.0.0.1:3210'
     @student = create(:student)
-    @student.update_columns(email: 'grad@yorku.ca', email_external: 'grad.personal@gmail.com')
+    @student.update_columns(email: 'grad@yorku.ca', email_external: 'grad.personal@gmail.com',
+                            graduate_sign_in_enabled_at: Time.current)
     @forgery = ActionController::Base.allow_forgery_protection
     ActionController::Base.allow_forgery_protection = true
     OmniAuth.config.test_mode = true
@@ -71,6 +72,21 @@ class GraduateGoogleRecordMatchTest < ActionDispatch::IntegrationTest
       body = failure_page
       assert_not_includes body, @student.sisid
     end
+  end
+
+  # Since 2026-12-01 staff must turn graduate sign-in on first. A record that
+  # is off gets exactly the same page as an email on no record.
+  test 'a_record_with_graduate_sign_in_off_does_not_connect_and_looks_like_no_record' do
+    @student.update_columns(graduate_sign_in_enabled_at: nil)
+    bodies = ['grad.personal@gmail.com', 'nobody@gmail.com'].map do |email|
+      fresh_browser
+      mock_provider(uid: "off-#{email}", email: email)
+      assert_no_difference(['GraduateIdentity.count', 'GraduateSession.count'], email) { complete_oauth }
+      assert_nil session[:user_id]
+      failure_page.gsub(/<meta name="csrf-token"[^>]*>/, '').gsub(/name="authenticity_token" value="[^"]*"/, '')
+    end
+    assert_includes bodies.first, NOT_FOUND
+    assert_equal bodies.last, bodies.first
   end
 
   test 'not_found_message_explains_passport_york_and_fgs' do

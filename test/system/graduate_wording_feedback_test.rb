@@ -80,9 +80,9 @@ class GraduateWordingFeedbackTest < GraduateEmailBrowserCase
   test 'email sign-in page help text' do
     browser_fresh_session
     visit graduate_email_path
-    assert_text 'If a non-YorkU email address is not on your student record or you have lost access to the ' \
-                'non-YorkU email affiliated with your student record, contact the Faculty of Graduate Studies’ ' \
-                'Graduate Student Affairs team to update your record.'
+    assert_text 'If graduate sign-in has not been set up for you yet, a non-YorkU email address is not on your ' \
+                'student record, or you have lost access to the non-YorkU email affiliated with your student record, ' \
+                'contact the Faculty of Graduate Studies’ Graduate Student Affairs team.'
     assert_no_text 'usual support channel'
     shot('email-sign-in', height: 1000)
   end
