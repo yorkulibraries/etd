@@ -4,6 +4,7 @@ require 'fileutils'
 require 'uri'
 require 'base64'
 require_relative 'selenium_detached_element_errors'
+require_relative 'capybara_chrome_reset_origin'
 require_relative 'graduate_email_safe_artifacts'
 
 # Test-only trusted-header boundary. Mapping is one-use and restricted to /login.
