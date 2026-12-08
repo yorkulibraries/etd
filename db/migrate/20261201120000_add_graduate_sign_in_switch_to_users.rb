@@ -15,13 +15,17 @@ class AddGraduateSignInSwitchToUsers < ActiveRecord::Migration[7.0]
     # Students already connected before this switch existed stay on, with no
     # staff name, so the staff page never shows "Off" above a working account.
     reversible do |direction|
-      direction.up do
-        execute <<~SQL.squish
-          UPDATE users SET graduate_sign_in_enabled_at = CURRENT_TIMESTAMP
-          WHERE id IN (SELECT student_id FROM graduate_identities)
-             OR id IN (SELECT student_id FROM graduate_email_connections WHERE revoked_at IS NULL)
-        SQL
-      end
+      direction.up { turn_on_connected_students }
     end
+  end
+
+  # Pass the time from Rails (UTC) rather than the database clock: MySQL's
+  # CURRENT_TIMESTAMP is in the server's local zone, which Rails would misread.
+  def turn_on_connected_students
+    execute <<~SQL.squish
+      UPDATE users SET graduate_sign_in_enabled_at = #{connection.quote(Time.current.utc)}
+      WHERE id IN (SELECT student_id FROM graduate_identities)
+         OR id IN (SELECT student_id FROM graduate_email_connections WHERE revoked_at IS NULL)
+    SQL
   end
 end

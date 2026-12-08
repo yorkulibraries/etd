@@ -57,6 +57,11 @@ class GraduateSignInSwitchTest < ActionDispatch::IntegrationTest
     audit = @student.audits.order(:id).last
     assert_equal @manager.id, audit.user_id
     assert_includes audit.audited_changes.keys, 'graduate_sign_in_enabled_at'
+
+    # Staff are in Toronto, so the page shows Eastern time.
+    get staff_student_graduate_connections_path(@student)
+    toronto = @student.graduate_sign_in_enabled_at.in_time_zone('Eastern Time (US & Canada)')
+    assert_includes response.body, toronto.strftime('%B %-d, %Y at %H:%M %Z')
   end
 
   test 'regular staff cannot turn it on or off' do
@@ -115,6 +120,24 @@ class GraduateSignInSwitchTest < ActionDispatch::IntegrationTest
     fresh_browser
     assert_no_difference('GraduateIdentity.count') { complete_oauth }
     assert_nil session[:user_id], 'The Google account no longer signs in'
+  end
+
+  test 'students already connected are turned on at the real time even when the database clock is not UTC' do
+    require Rails.root.join('db/migrate/20261201120000_add_graduate_sign_in_switch_to_users').to_s
+    GraduateIdentity.create!(student: @student, provider: 'google_oauth2', uid: 'already-connected')
+    connection = ActiveRecord::Base.connection
+    mysql = connection.adapter_name == 'Mysql2'
+    # QA and production run MySQL on Toronto time; Rails stores and reads UTC.
+    previous_zone = connection.select_value('SELECT @@session.time_zone') if mysql
+    connection.execute("SET time_zone = '-05:00'") if mysql
+
+    AddGraduateSignInSwitchToUsers.new.turn_on_connected_students
+
+    enabled_at = @student.reload.graduate_sign_in_enabled_at
+    assert_in_delta Time.current.to_f, enabled_at.to_f, 120, "Stored #{enabled_at.utc}, expected about #{Time.current.utc}"
+    assert_nil @student.graduate_sign_in_enabled_by_id
+  ensure
+    connection.execute("SET time_zone = #{connection.quote(previous_zone)}") if mysql && previous_zone
   end
 
   test 'a staff Google invitation turns it on' do
