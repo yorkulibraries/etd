@@ -332,9 +332,22 @@ class GraduateEmailDeliveryTest < ActionDispatch::IntegrationTest
     deadline = Time.now.getlocal('-05:00')
     message = GraduateAuthenticationMailer.code(recipient: @connection.normalized_address,
       code: '123456', expires_at: deadline)
-    assert message.body.decoded.include?(deadline.getutc.strftime('%Y-%m-%d %H:%M:%S UTC')), 'Expiry rendering failed'
+    toronto = deadline.in_time_zone('Eastern Time (US & Canada)')
+    assert message.body.decoded.include?(toronto.strftime('%B %-d, %Y at %H:%M %Z (Toronto time)')), 'Expiry rendering failed'
     assert_raises(GraduateAuthentication::Rejected) do
       GraduateAuthenticationMailer.code(recipient: 'one@example.com,two@example.com', code: '123456', expires_at: Time.current)
+    end
+  end
+
+  test 'code_email_shows_the_expiry_in_toronto_time_in_winter_and_summer' do
+    {
+      Time.utc(2026, 12, 9, 14, 48) => 'This code expires at December 9, 2026 at 09:48 EST (Toronto time).',
+      Time.utc(2026, 7, 2, 3, 5) => 'This code expires at July 1, 2026 at 23:05 EDT (Toronto time).'
+    }.each do |expires_at, line|
+      body = GraduateAuthenticationMailer.code(recipient: @connection.normalized_address,
+        code: '123456', expires_at: expires_at).body.decoded
+      assert_includes body, line
+      refute_includes body, 'UTC'
     end
   end
 
